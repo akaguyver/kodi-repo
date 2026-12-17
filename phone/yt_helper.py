@@ -38,7 +38,9 @@ import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, quote, urlparse
+import concurrent.futures
+import xml.etree.ElementTree as ET
 
 PORT = int(os.environ.get("YT_HELPER_PORT", "8081"))
 HOST = os.environ.get("YT_HOST", "0.0.0.0")
@@ -406,10 +408,114 @@ def parse_progress(line):
     return pct, clean(f[1]), clean(f[2]), num(f[5])
 
 
-def run_job(job):
-    os.makedirs(OUT, exist_ok=True)
-    os.makedirs(TMP, exist_ok=True)
-    cmd = base_cmd() + [
+# ---------- 0.1.16: each video downloads in its own folder in TMP, so removing it can delete its part ----------
+def video_key(url):
+    """The folder name for one video: its YouTube id, or a short hash of any other link."""
+    m = re.search(r"(?:[?&]v=|youtu\.be/|/shorts/|/live/|/embed/)([\w-]{11})", url or "")
+    if m:
+        return m.group(1)
+    import hashlib
+    return hashlib.sha1((url or "").encode("utf-8")).hexdigest()[:12]
+
+
+def job_dir(job):
+    return os.path.join(TMP, video_key(job["url"]))
+
+
+def drop_job_files(job):
+    """Delete what an unfinished download left behind (its folder in TMP)."""
+    shutil.rmtree(job_dir(job), ignore_errors=True)
+
+
+LEFT_RE = re.compile(r"^(.*?)(?:\.f[\w-]+)?\.[A-Za-z0-9]{2,4}(?:\.part(?:-Frag\d+)?|\.ytdl|\.temp)*$")
+
+
+def _norm(name):
+    return re.sub(r"[\W_]+", "", name, flags=re.UNICODE).lower()
+
+
+def _loose_stem(name):
+    m = LEFT_RE.match(name)
+    return m.group(1) if m else name
+
+
+def adopt_leftovers(job):
+    """Before 0.1.16 every download went straight into TMP: when the same video is downloaded again, move its
+    loose files into its own folder so yt-dlp carries on from them instead of starting over."""
+    want = _norm(job.get("title") or "")
+    if not want or not os.path.isdir(TMP):
+        return
+    for n in os.listdir(TMP):
+        p = os.path.join(TMP, n)
+        if os.path.isfile(p) and _norm(_loose_stem(n)) == want:
+            os.makedirs(job_dir(job), exist_ok=True)
+            os.replace(p, os.path.join(job_dir(job), n))
+
+
+def leftovers():
+    """Half-finished downloads in TMP that no download on the list owns: old loose files (grouped by video)
+    and folders of downloads that were removed. [{key, name, mb, url?}]"""
+    if not os.path.isdir(TMP):
+        return []
+    with LOCK:
+        busy = {video_key(j["url"]) for j in JOBS if j["state"] in ("queued", "downloading", "paused", "copying")}
+    out, loose = [], {}
+    for n in sorted(os.listdir(TMP)):
+        p = os.path.join(TMP, n)
+        if os.path.isdir(p):
+            if n in busy:
+                continue
+            size = sum(os.path.getsize(os.path.join(r, f)) for r, _, fs in os.walk(p) for f in fs)
+            item = {"key": "dir:" + n, "name": n, "mb": round(size / 1e6, 1)}
+            try:
+                with open(os.path.join(p, "job.json")) as f:
+                    info = json.load(f)
+                item["name"], item["url"] = info.get("title") or n, info["url"]
+            except (OSError, ValueError, KeyError):
+                pass
+            out.append(item)
+        elif os.path.isfile(p):
+            stem = _loose_stem(n)
+            loose.setdefault(stem, 0)
+            loose[stem] += os.path.getsize(p)
+    out += [{"key": "file:" + stem, "name": stem, "mb": round(size / 1e6, 1)} for stem, size in loose.items()]
+    return out
+
+
+def delete_leftover(key):
+    item = next((i for i in leftovers() if i["key"] == key), None)
+    if not item:
+        return False
+    if key.startswith("dir:"):
+        shutil.rmtree(os.path.join(TMP, key[4:]), ignore_errors=True)
+    else:
+        for n in os.listdir(TMP):
+            p = os.path.join(TMP, n)
+            if os.path.isfile(p) and _loose_stem(n) == key[5:]:
+                os.remove(p)
+    log("deleted half-finished download: %s" % item["name"])
+    return True
+
+
+def move_job(job_id, to):
+    """Reorder the YouTube queue: to = top / up / down / bottom, among the ones not finished."""
+    with LOCK:
+        live = [j for j in JOBS if j["state"] in ("queued", "downloading", "paused")]
+        job = next((j for j in live if j["id"] == job_id), None)
+        if not job or to not in ("top", "up", "down", "bottom"):
+            return False
+        i = live.index(job)
+        live.pop(i)
+        live.insert({"top": 0, "up": max(i - 1, 0), "down": i + 1, "bottom": len(live)}[to], job)
+        it = iter(live)
+        JOBS[:] = [next(it) if j["state"] in ("queued", "downloading", "paused") else j for j in JOBS]
+        save_jobs()
+    WAKE.set()
+    return True
+
+
+def job_cmd(job):
+    return base_cmd() + [
         "--no-playlist", "--newline", "--quiet", "--progress", "--no-simulate",
     ] + QUALITIES[job.get("quality") if job.get("quality") in QUALITIES else DEFAULT_QUALITY][1] + [
         "--windows-filenames", "--trim-filenames", "180", "--no-mtime",
@@ -419,7 +525,7 @@ def run_job(job):
         "--socket-timeout", "30",
         # Whole download (and the final merge) happens in TMP, outside the share; publish() then
         # copies it in under a hidden name and renames it, so Sortovia never sees half a file.
-        "-P", TMP, "-o", "%(title)s.%(ext)s",
+        "-P", job_dir(job), "-o", "%(title)s.%(ext)s",
         "--progress-template", "download:KSPROG %(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s"
                                "|%(progress.fragment_index)s|%(progress.fragment_count)s|%(progress.downloaded_bytes)s",
         "--print", "before_dl:KSTITLE %(title)s",
@@ -428,7 +534,20 @@ def run_job(job):
         "--embed-metadata",  # channel, upload date and link go into the file itself too
         job["url"],
     ]
-    log("downloading %s" % job["url"])
+
+
+def run_job(job):
+    os.makedirs(OUT, exist_ok=True)
+    os.makedirs(TMP, exist_ok=True)
+    adopt_leftovers(job)
+    os.makedirs(job_dir(job), exist_ok=True)
+    try:
+        with open(os.path.join(job_dir(job), "job.json"), "w") as f:
+            json.dump({"url": job["url"], "title": job.get("title") or "", "quality": job.get("quality")}, f)
+    except OSError:
+        pass
+    cmd = job_cmd(job)
+    log("downloading %s (%s)" % (job.get("title") or "", job["url"]))
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, bufsize=1)
     CURRENT["proc"], CURRENT["id"] = proc, job["id"]
     err_lines = []
@@ -464,13 +583,18 @@ def run_job(job):
     t.join(5)
     with LOCK:
         CURRENT["proc"] = CURRENT["id"] = None
-        if job["state"] in ("cancelled", "paused"):
-            pass
+        if job["state"] == "cancelled":  # removed while it ran: its part goes too
+            drop_job_files(job)
+            if job in JOBS:
+                JOBS.remove(job)
+        if job["state"] in ("cancelled", "paused") or job["state"] == "queued" and proc.returncode != 0:
+            pass  # (queued: Start now put another one ahead of it; it carries on later)
         elif proc.returncode == 0 and job["file"]:
             job["state"], job["eta"], job["speed"] = "copying", "", ""
     if job["state"] == "copying":
         try:
             name = publish(job["file"])
+            drop_job_files(job)  # (only job.json and leftovers by now)
             with LOCK:
                 job["state"], job["pct"], job["file"] = "done", 100.0, name
                 job["finished"] = time.strftime("%Y-%m-%d %H:%M")  # 2.1.2: shown in its details
@@ -481,7 +605,7 @@ def run_job(job):
             with LOCK:
                 job["state"], job["error"] = "failed", explain(str(e)) or "couldn't copy into Download/YouTube"
     with LOCK:
-        if job["state"] in ("done", "failed", "cancelled", "paused"):
+        if job["state"] in ("done", "failed", "cancelled", "paused", "queued"):
             pass
         else:
             err = "".join(err_lines)
@@ -1313,6 +1437,129 @@ def save_to_music(rel, size, stream):
     return {"copied": 1}
 
 
+# ---------- torrent search (same public indexes/categories as Sortovia's Search page) ----------
+def torrent_search(query, category="Everything"):
+    """Search built-in public indexes concurrently; preserve partial results when a source is offline."""
+    q = (query or "").strip()
+    if len(q) < 2:
+        return [], {}
+    # Match Kodi's category to the indexes it enables. The safe indexes do not expose adult categories.
+    categories = {
+        "Everything": ("knaben", "tpb", "nyaa", "tcsv", "yts"),
+        "Movies": ("knaben", "tpb", "tcsv", "yts"),
+        "TV": ("knaben", "tpb", "tcsv"),
+        "Music": ("knaben", "tpb", "nyaa", "tcsv"),
+        "Tutorials": ("knaben", "tpb", "nyaa", "tcsv", "yts"),
+        "Comics": ("knaben", "tpb", "nyaa", "tcsv", "yts"),
+    }
+    category = category if category in categories else "Everything"
+    indexes = categories[category]
+    clean_q = q[1:-1].strip() if len(q) > 1 and q[0] in '\"“' and q[-1] in '\"”' else q
+    if not (len(q) > 1 and q[0] in '\"“' and q[-1] in '\"”'):
+        clean_q = re.sub(r"(?i)^it['’]s\s+", "", clean_q)
+        clean_q = re.sub(r"['’]", "", clean_q)
+    headers = {"User-Agent": "Mozilla/5.0 (Sortovia Helper)"}
+    trackers = ("udp://tracker.opentrackr.org:1337/announce", "udp://open.stealth.si:80/announce",
+                "udp://tracker.torrent.eu.org:451/announce")
+    def get(url, data=None, json_body=False):
+        h = dict(headers)
+        if json_body:
+            h["Content-Type"] = "application/json"
+        req = urllib.request.Request(url, data=data, headers=h)
+        with urllib.request.urlopen(req, timeout=12) as r:
+            return r.read()
+    def number(value):
+        try:
+            return int(float(value or 0))
+        except (TypeError, ValueError):
+            try:
+                import calendar, email.utils
+                parsed = email.utils.parsedate_tz(str(value))
+                if parsed:
+                    return int(email.utils.mktime_tz(parsed))
+                m = re.match(r"^(\d{4})-(\d\d)-(\d\d)(?:[T ](\d\d):(\d\d)(?::(\d\d))?)?", str(value))
+                if m:
+                    return calendar.timegm(tuple(int(x or 0) for x in m.groups()) + (0, 0, 0))
+            except Exception:
+                pass
+            return 0
+    def hit(title, infohash, size=0, seeds=0, source="", magnet="", added=0, leechers=0):
+        if not title or not re.match(r"^[0-9a-fA-F]{40}$", str(infohash or "")):
+            return None
+        name = str(title)
+        link = magnet or ("magnet:?xt=urn:btih:" + str(infohash).lower() + "&dn=" + quote(name))
+        if link.startswith("magnet:") and "&tr=" not in link:
+            link += "".join("&tr=" + quote(tracker, safe="") for tracker in trackers)
+        return {"kind":"tor", "title":name, "hash":str(infohash).lower(), "magnet":link,
+                "size":number(size), "seeders":number(seeds), "leechers":number(leechers),
+                "source":source, "added":number(added)}
+    def one(ix):
+        out = []
+        if ix == "knaben":
+            body = json.dumps({"search_type":"100%", "search_field":"title", "query":clean_q,
+                "size":50, "from":0, "order_by":"seeders", "order_direction":"desc",
+                "hide_unsafe":True, "hide_xxx":True}).encode()
+            data = json.loads(get("https://api.knaben.org/v1", body, True))
+            for h in data.get("hits", []):
+                x = hit(h.get("title"), h.get("hash"), h.get("bytes"), h.get("seeders"),
+                        "Knaben", h.get("magnetUrl", ""), h.get("date"), h.get("peers"))
+                if x: out.append(x)
+        elif ix == "tpb":
+            cats = {"Music":"100", "Movies":"200", "TV":"200"}
+            rows = json.loads(get("https://apibay.org/q.php?q=%s&cat=%s" %
+                                  (quote(clean_q), cats.get(category, "0"))))
+            for h in rows:
+                x = hit(h.get("name"), h.get("info_hash"), h.get("size"), h.get("seeders"),
+                        "The Pirate Bay", "", h.get("added"), h.get("leechers"))
+                if x: out.append(x)
+        elif ix == "tcsv":
+            data = json.loads(get("https://torrents-csv.com/service/search?q=%s&size=50&page=1" % quote(clean_q)))
+            for h in data.get("torrents", []):
+                x = hit(h.get("name"), h.get("infohash"), h.get("size_bytes"), h.get("seeders"),
+                        "Torrents-CSV", "", h.get("created_unix"), h.get("leechers"))
+                if x: out.append(x)
+        elif ix == "yts" and category in ("Everything", "Movies", "Tutorials", "Comics"):
+            data = json.loads(get("https://yts.mx/api/v2/list_movies.json?limit=20&query_term=" + quote(clean_q)))
+            for movie in (data.get("data") or {}).get("movies", []):
+                for t in movie.get("torrents", []):
+                    title = "%s (%s) %s %s" % (movie.get("title"), movie.get("year"), t.get("quality"), t.get("type", ""))
+                    x = hit(title, t.get("hash"), t.get("size_bytes"), t.get("seeds"), "YTS", "",
+                            t.get("date_uploaded_unix"), t.get("peers"))
+                    if x: out.append(x)
+        elif ix == "nyaa" and category in ("Everything", "Music", "Tutorials", "Comics"):
+            root = ET.fromstring(get("https://nyaa.si/?page=rss&q=" + quote(clean_q)))
+            for item in root.iter("item"):
+                attrs = {e.tag.split("}")[-1]: (e.text or "").strip() for e in item}
+                for e in item:
+                    if e.tag.split("}")[-1] == "attr": attrs[e.get("name")] = e.get("value")
+                link = attrs.get("magneturl") or ""
+                if not link.startswith("magnet:"): link = ""
+                m = re.search(r"btih:([0-9a-fA-F]{40})", link)
+                x = hit(attrs.get("title"), attrs.get("infoHash") or attrs.get("infohash") or (m.group(1) if m else ""),
+                        attrs.get("size", 0), attrs.get("seeders", 0), "Nyaa", link,
+                        0, attrs.get("leechers", 0))
+                if x: out.append(x)
+        return out
+    results, problems = [], {}
+    labels = {"knaben":"Knaben", "tpb":"The Pirate Bay", "nyaa":"Nyaa",
+              "tcsv":"Torrents-CSV", "yts":"YTS"}
+    def safe_one(ix):
+        try:
+            return one(ix), ""
+        except Exception as e:
+            return [], str(e).strip() or type(e).__name__
+    with concurrent.futures.ThreadPoolExecutor(max_workers=len(indexes)) as pool:
+        for ix, (rows, error) in zip(indexes, pool.map(safe_one, indexes)):
+            results.extend(rows)
+            if error:
+                problems[labels.get(ix, ix)] = error[:120]
+    best = {}
+    for r in results:
+        k = r["hash"]
+        if k not in best or r["seeders"] > best[k]["seeders"]: best[k] = r
+    return sorted(best.values(), key=lambda r: -r["seeders"])[:100], problems
+
+
 # ---------- HTTP ----------
 class Handler(BaseHTTPRequestHandler):
     server_version = "SortoviaYT/1"
@@ -1376,6 +1623,13 @@ class Handler(BaseHTTPRequestHandler):
                                                      q.get("order", ["best"])[0]), "orders": ORDERS})
             except Exception as e:
                 return self._send({"error": str(e)}, 502)
+        if u.path == "/yt/torrents":
+            try:
+                results, errors = torrent_search(q.get("q", [""])[0], q.get("category", ["Everything"])[0])
+                return self._send({"results": results, "errors": errors, "sources": ["Knaben", "The Pirate Bay",
+                    "Nyaa", "Torrents-CSV", "YTS"]})
+            except Exception as e:
+                return self._send({"error": str(e)}, 502)
         if u.path == "/yt/jobs":
             with LOCK:  # 2.1.0: a done one whose file has gone (moved to the Xbox, deleted) says so
                 jobs = [dict(j, gone=True) if j.get("state") == "done" and j.get("file")
@@ -1383,6 +1637,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send({"jobs": jobs})
         if u.path == "/yt/meta":
             return self._send(dict(META_STATE, meta=META))
+        if u.path == "/yt/leftovers":
+            return self._send({"leftovers": leftovers()})
         if u.path == "/tor/jobs":
             try:
                 return self._send({"installed": bool(tool("aria2c")), "jobs": tor_jobs(), "folder": TOR_OUT,
@@ -1440,8 +1696,28 @@ class Handler(BaseHTTPRequestHandler):
                     CURRENT["proc"].terminate()
                 elif job:
                     JOBS.remove(job)
+                    if job["state"] != "done" and not b.get("keep"):  # keep: Try again carries on from it
+                        drop_job_files(job)
                 save_jobs()
+            if job:
+                log("removed %s download: %s" % (job["state"], job.get("title") or job["url"]))
             return self._send({"ok": bool(job)})
+        if u.path == "/yt/move":
+            return self._send({"ok": move_job(b.get("id"), b.get("to"))})
+        if u.path == "/yt/start_now":
+            run = None
+            with LOCK:
+                job = next((j for j in JOBS if j["id"] == b.get("id") and j["state"] in ("queued", "paused")), None)
+                if job:
+                    job["state"] = "queued"
+                    run = next((j for j in JOBS if j["id"] == CURRENT["id"] and j["state"] == "downloading"), None)
+                    if run and CURRENT["proc"]:
+                        run["state"], run["speed"], run["eta"] = "queued", "", ""
+                        CURRENT["proc"].terminate()  # yt-dlp keeps its part; it carries on after this one
+            ok = bool(job) and move_job(job["id"], "top")
+            return self._send({"ok": ok})
+        if u.path == "/yt/leftovers/delete":
+            return self._send({"ok": delete_leftover(b.get("key") or "")})
         if u.path == "/yt/settings":
             s = settings()
             if b.get("quality") in QUALITIES:

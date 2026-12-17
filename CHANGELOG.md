@@ -3,6 +3,11 @@
 Newest first. Each line says what the update changed for you.
 
 ## 2.3 – Real-Debrid without the VPN
+- **2.3.23** (needs Sortovia Helper app 0.1.16 or newer: the app offers it under Update)
+  - YouTube downloads can be moved in the queue, like torrents: Start now (ahead of the queue), Move to the top, Move up one, Move down one and Move to the bottom. Start now pauses the video that's downloading and carries on with it right after.
+  - Fixed: removing a YouTube video that hadn't finished kept its half-downloaded part on the phone, using space for nothing. Its menu now says "Remove it (and the part downloaded)" and does that. Try again still carries on from the part.
+  - New: Downloads > Failed... > Half-finished YouTube downloads lists parts left behind by videos removed earlier, with their size. Pick one to download the rest (or find it on YouTube by its name, at the same quality, so it carries on), delete it, or delete them all.
+  - Each YouTube download you start is written to the Kodi log with its title and link, so a video can be found again later.
 - **2.3.22**
   - Fixed: a whole season could download to the phone twice. A slow send to Real-Debrid wrote back an old copy of the waiting list, so a season already sent came back on it and was sent again the next time Kodi started. Now a sent torrent is never sent again, and the Sortovia Helper app (and the Termux helper) won't download a file that is already in Download or on its list.
   - Fixed: the auto move didn't move that season, because the second copy was still downloading into its folder. When the auto move waits for a folder, Downloads now says so (for example "Prairie Kings waits for 8 still downloading").
