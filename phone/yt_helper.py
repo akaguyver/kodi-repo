@@ -1371,6 +1371,79 @@ def tor_watch():
                     pass
 
 
+# ---------- the whole phone: internal storage + SD cards, scanned here and shared read-only ----------
+WHOLE_PORT = 8086  # 8082 is the Sortovia Helper app, 8083 is taken too
+SCAN_SKIP = {"android", "lost.dir", "system volume information", "dcim", "$recycle.bin",
+             "notifications", "alarms", "ringtones", "recordings"}  # app data, camera, phone sounds
+PARTIAL_EXTS = (".part", ".crdownload", ".aria2", ".!qb", ".tmp")
+WHOLE = {"proc": None}
+
+
+def phone_roots(storage="/storage"):
+    """[(name, path)]: internal storage as "Phone", then each SD card ("SDcard", "SDcard2", ...)."""
+    out = [("Phone", os.path.join(storage, "emulated", "0"))]
+    try:
+        cards = sorted(n for n in os.listdir(storage) if re.match(r"^[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}$", n))
+    except OSError:
+        cards = []
+    for i, n in enumerate(cards):
+        out.append(("SDcard" if i == 0 else "SDcard%d" % (i + 1), os.path.join(storage, n)))
+    return out
+
+
+def scan_phone(roots, exts):
+    """Every file with one of exts under the roots, as {"path": "Phone/Movies/x.mkv", "size"}. App data, the
+    camera, hidden folders and downloads still in progress are left out."""
+    exts = tuple(e.lower() for e in exts)
+    out = []
+    for name, top in roots:
+        for here, dirs, files in os.walk(top):
+            dirs[:] = sorted(d for d in dirs if not d.startswith(".") and d.lower() not in SCAN_SKIP)
+            fset = set(files)
+            for f in sorted(files):
+                low = f.lower()
+                if f.startswith(".") or not low.endswith(exts) or low.endswith(PARTIAL_EXTS) \
+                        or f + ".aria2" in fset:
+                    continue
+                try:
+                    size = os.path.getsize(os.path.join(here, f))
+                except OSError:
+                    continue
+                rel = os.path.relpath(os.path.join(here, f), top).replace(os.sep, "/")
+                out.append({"path": name + "/" + rel, "size": size})
+    return out
+
+
+def whole_share_cmd(rclone, roots, port, pw):
+    """rclone serving every root as one READ-ONLY WebDAV share: the Xbox can copy from it but never delete."""
+    ups = " ".join("%s=%s" % (n, p) for n, p in roots)
+    return [rclone, "serve", "webdav", ":combine,upstreams='%s':" % ups, "--read-only", "--addr", ":%d" % port,
+            "--user", "kodi", "--pass", pw, "--dir-cache-time", "30s", "--poll-interval", "0",
+            "--log-level", "NOTICE"]
+
+
+def whole_share(stop=False):
+    """Start (or stop) the read-only whole-phone share. {"port", "roots"} or {"error"}."""
+    p = WHOLE["proc"]
+    if stop:
+        if p and p.poll() is None:
+            p.terminate()
+        WHOLE["proc"] = None
+        return {"ok": True}
+    roots = phone_roots()
+    if not (p and p.poll() is None):
+        rclone = tool("rclone")
+        if not rclone:
+            return {"error": "rclone isn't installed on the phone (in Termux: pkg install rclone)"}
+        log_f = open(os.path.join(CONF, "whole_share.log"), "ab")
+        WHOLE["proc"] = subprocess.Popen(whole_share_cmd(rclone, roots, WHOLE_PORT, password()),
+                                         stdout=log_f, stderr=log_f, stdin=subprocess.DEVNULL)
+        time.sleep(2)
+        if WHOLE["proc"].poll() is not None:
+            return {"error": "the phone's share didn't start (see whole_share.log in ~/.config/xbox-share)"}
+    return {"port": WHOLE_PORT, "roots": [n for n, _ in roots]}
+
+
 # ---------- copies into the phone's Music folder ----------
 MUSIC_DIR = os.environ.get("PHONE_MUSIC", "/storage/emulated/0/Music")
 
@@ -1885,6 +1958,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send({"ok": done})
             except Exception as e:
                 return self._send({"error": str(e)}, 502)
+        if u.path == "/phone/scan":  # {"exts"}: media on internal storage and the SD card(s), in one pass
+            roots = phone_roots()
+            return self._send({"files": scan_phone(roots, b.get("exts") or []), "roots": [n for n, _ in roots]})
+        if u.path == "/phone/whole":  # {"stop"?}: the read-only share of the whole phone (port 8086)
+            return self._send(whole_share(bool(b.get("stop"))))
         if u.path == "/phone/music":
             # Sortovia moving music off the phone: keep a copy in the phone's own Music folder first
             return self._send(copy_to_music(b.get("files") or []))

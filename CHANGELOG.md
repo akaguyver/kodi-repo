@@ -2,6 +2,12 @@
 
 Newest first. Each line says what the update changed for you.
 
+## 2.4 – Copy everything from your phone
+- **2.4.0** (needs the Termux helper restarted: in Termux, kodi-share restart)
+  - New: copy everything the library is missing from your whole phone, both its own storage and the SD card, in one go. Find it under Transfer / sort > "Where are the downloads?" > My whole phone + SD card, or at the bottom of the list when you move finished downloads.
+  - The phone looks through itself in one quick scan (videos, music and their subtitles; app data, camera photos and phone sounds are left out). Sortovia then shows what is missing from the library and what would replace a lower-quality copy before anything is copied.
+  - Files are copied, not moved: the phone keeps all of its files. Each copy's size is checked. A better copy replaces the library's worse one by the usual rule (the old one goes to _Replaced), and anything the library already has as good or better is skipped.
+
 ## 2.3 – Real-Debrid without the VPN
 - **2.3.23** (needs Sortovia Helper app 0.1.16 or newer: the app offers it under Update)
   - YouTube downloads can be moved in the queue, like torrents: Start now (ahead of the queue), Move to the top, Move up one, Move down one and Move to the bottom. Start now pauses the video that's downloading and carries on with it right after.
