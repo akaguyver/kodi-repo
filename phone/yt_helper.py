@@ -1063,6 +1063,51 @@ def _tor_times_save():
         log("couldn't save download times: %s" % e)
 
 
+# 2.4.2: every finished download, kept until it's cleared from the list. aria2 remembers finished ones only
+# until it restarts (and only the last 100), so they used to drop off Downloads by themselves.
+DONE_FILE = os.path.join(CONF, "tor_done.json")
+DONE = {}  # {infoHash or "gid:<gid>": the job as listed, with "aid": aria2's gid}
+
+
+def _done():
+    if not DONE:
+        try:
+            with open(DONE_FILE) as f:
+                DONE.update(json.load(f))
+        except (OSError, ValueError):
+            pass
+        DONE.setdefault("_", {})
+    return DONE
+
+
+def _done_save():
+    if not SAVE_TIMES and DONE_FILE == os.path.join(CONF, "tor_done.json"):
+        return  # tests that don't ask for it never write the real file
+    try:
+        os.makedirs(os.path.dirname(DONE_FILE), exist_ok=True)
+        with open(DONE_FILE + ".tmp", "w") as f:
+            json.dump(DONE, f)
+        os.replace(DONE_FILE + ".tmp", DONE_FILE)
+    except OSError as e:
+        log("couldn't save the finished downloads: %s" % e)
+
+
+def _done_key(d):
+    return d.get("infoHash") or "gid:" + d["gid"]
+
+
+def _done_forget(ids):
+    """Cleared from the list: off the record too. ids: aria2 gids or "done:<key>" ids."""
+    done, changed = _done(), False
+    for i in ids:
+        for k in [k for k, v in done.items() if k != "_" and ("done:" + k == i or v.get("aid") == i)]:
+            del done[k]
+            changed = True
+    if changed:
+        _done_save()
+    return changed
+
+
 def _tor_time(d, state):
     times, changed = _tor_times(), False
     t = times.get(d.get("infoHash") or d["gid"])
@@ -1078,7 +1123,7 @@ def _tor_time(d, state):
 def tor_jobs():
     if not aria_start():
         return []
-    out = []
+    out, seen = [], []
     changed = False
     for d in (aria("aria2.tellActive", FIELDS) + aria("aria2.tellWaiting", 0, 1000, FIELDS) +
               aria("aria2.tellStopped", 0, 100, FIELDS)):
@@ -1096,6 +1141,7 @@ def tor_jobs():
                 TOR["moved"].discard(d["gid"])
                 TOR["later"][d["gid"]] = time.time() + 300
         rel = _tor_rel(d)
+        seen.append(d)
         out.append({"id": d["gid"], "name": _tor_name(d), "kind": rel[0] if rel else "Torrents", "state": state, "size": total,
                     "folder": rel[1] if rel and len(rel) > 1 and rel[1] != ".." else "",  # top-level name under Download/<kind>
                     "pct": round(100.0 * done / total, 1) if total else 0.0, "speed": speed,
@@ -1110,6 +1156,28 @@ def tor_jobs():
         if state == "complete" and rel and d["gid"] in TOR["moved"] and \
                 not os.path.exists(os.path.join(SHARE, *[x for x in rel[:2] if x and x != ".."])):
             out[-1]["gone"] = True  # 2.1.0: published into Download, then moved to the Xbox or deleted
+    # finished ones on the record that aria2 no longer lists (it restarted, or has more than 100)
+    done, listed, changed_done = _done(), set(), False
+    for d, j in zip(seen, out):
+        if j["state"] == "complete":
+            k = _done_key(d)
+            listed.add(k)
+            keep = dict((x, j[x]) for x in ("name", "kind", "size", "folder", "uri", "added", "finished") if x in j)
+            keep["aid"] = d["gid"]
+            if done.get(k) != keep:
+                done[k] = keep
+                changed_done = True
+    for k, item in sorted(done.items(), key=lambda kv: kv[1].get("finished", 0) if kv[0] != "_" else 0):
+        if k == "_" or k in listed:
+            continue
+        j = dict(item, id="done:" + k, state="complete", pct=100.0, speed=0, eta=0, seeds=0, peers=0, error="")
+        j.pop("aid", None)
+        top = [x for x in (j.get("kind"), j.get("folder")) if x and x != ".."]
+        if len(top) == 2 and not os.path.exists(os.path.join(SHARE, *top)):
+            j["gone"] = True  # moved to the Xbox or deleted, as for ones aria2 still lists
+        out.append(j)
+    if changed_done:
+        _done_save()
     put_aside = _gave_up()
     for h, item in put_aside["items"].items():
         out.append({"id": "gaveup:" + h, "name": item["name"], "kind": "Torrents", "state": "gaveup", "size": 0,
@@ -1955,6 +2023,12 @@ class Handler(BaseHTTPRequestHandler):
                 if not method:
                     return self._send({"error": "not found"}, 404)
                 done = 0
+                if u.path == "/tor/remove":
+                    old = [g for g in gids if str(g).startswith("done:")]
+                    if old or gids:
+                        _done_forget(gids)
+                    done += len(old)
+                    gids = [g for g in gids if not str(g).startswith("done:")]
                 if u.path == "/tor/remove" and not b.get("keep"):  # an unfinished one's part goes too, unless kept
                     for g in gids:
                         tor_drop_part(g)

@@ -3,6 +3,12 @@
 Newest first. Each line says what the update changed for you.
 
 ## 2.4 – Copy everything from your phone
+- **2.4.2** (needs the Termux helper restarted: in Termux, kodi-share restart)
+  - Fixed: choosing "Move in background" still froze Sortovia's menus until the whole move finished. The copying now really runs in the background: you can keep using Sortovia (and leave it) while it copies, and the result is shown when it's done. A move you start meanwhile waits its turn.
+  - Fixed: finished downloads dropped off Downloads by themselves. The phone forgot them whenever it or its helper restarted, and ones already moved to the library were hidden after a day. Every finished download now stays listed, as "In your library" once moved, until you clear it.
+  - Fixed: Auto move could leave finished downloads on the phone for hours. If anything else was still downloading into the same folder (for example Download/Real-Debrid), the whole folder waited. Each download now waits only for itself.
+  - Fixed: after copying from the whole phone, downloads that went to the library still said "not moved yet", because the phone keeps its copy. They now say "In your library". Run the copy once more to update ones copied before this version.
+  - The library scan after a background move is now part of the move, so closing Sortovia doesn't cut it short.
 - **2.4.1** (needs the Termux helper restarted: in Termux, kodi-share restart)
   - Fixed: when copying from the whole phone, "Also keep a copy in the phone's Music folder" said 0 copied. It looked for the songs only in Download. It now finds them on the phone's storage and the SD card, and a song that's already in the phone's Music folder isn't copied a second time.
 - **2.4.0** (needs the Termux helper restarted: in Termux, kodi-share restart)
