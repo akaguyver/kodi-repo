@@ -1456,14 +1456,27 @@ def _inside(base, rel):
     return path if path.startswith(os.path.realpath(base) + os.sep) else None
 
 
-def copy_to_music(files):
+def _whole_path(rel):
+    """"SDcard/Tunes/a.mp3" (a path on the whole-phone share) as the real file, or None."""
+    top, _, rest = (rel or "").partition("/")
+    base = dict(phone_roots()).get(top)
+    return _inside(base, rest) if base and rest else None
+
+
+def copy_to_music(files, whole=False):
     """[{"from": path in the shared folder, "to": "Artist/Album/03 - Title.mp3"}]: each copied into Music,
-    unless the same file is already there. Done before Sortovia moves them, so it replies when finished."""
+    unless the same file is already there. Done before Sortovia moves them, so it replies when finished.
+    whole: "from" is on the whole-phone share (Phone/..., SDcard/...); a song already inside Music stays as it is."""
     copied, same, failed = 0, 0, []
+    music = os.path.realpath(MUSIC_DIR) + os.sep
     for f in files:
-        src, dst = _inside(SHARE, f.get("from")), _inside(MUSIC_DIR, f.get("to"))
+        src = _whole_path(f.get("from")) if whole else _inside(SHARE, f.get("from"))
+        dst = _inside(MUSIC_DIR, f.get("to"))
         if not src or not dst or not os.path.isfile(src):
             failed.append(f.get("from") or "?")
+            continue
+        if whole and os.path.realpath(src).startswith(music):
+            same += 1  # already in the phone's Music folder: no second copy
             continue
         try:
             if os.path.exists(dst) and os.path.getsize(dst) == os.path.getsize(src):
@@ -1965,7 +1978,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(whole_share(bool(b.get("stop"))))
         if u.path == "/phone/music":
             # Sortovia moving music off the phone: keep a copy in the phone's own Music folder first
-            return self._send(copy_to_music(b.get("files") or []))
+            return self._send(copy_to_music(b.get("files") or [], bool(b.get("whole"))))
         if u.path == "/files/unpack":
             return self._send(unpack_music(b.get("src") or ""))
         if u.path == "/files/move":

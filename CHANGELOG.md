@@ -3,6 +3,8 @@
 Newest first. Each line says what the update changed for you.
 
 ## 2.4 – Copy everything from your phone
+- **2.4.1** (needs the Termux helper restarted: in Termux, kodi-share restart)
+  - Fixed: when copying from the whole phone, "Also keep a copy in the phone's Music folder" said 0 copied. It looked for the songs only in Download. It now finds them on the phone's storage and the SD card, and a song that's already in the phone's Music folder isn't copied a second time.
 - **2.4.0** (needs the Termux helper restarted: in Termux, kodi-share restart)
   - New: copy everything the library is missing from your whole phone, both its own storage and the SD card, in one go. Find it under Transfer / sort > "Where are the downloads?" > My whole phone + SD card, or at the bottom of the list when you move finished downloads.
   - The phone looks through itself in one quick scan (videos, music and their subtitles; app data, camera photos and phone sounds are left out). Sortovia then shows what is missing from the library and what would replace a lower-quality copy before anything is copied.
