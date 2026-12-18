@@ -3,6 +3,12 @@
 Newest first. Each line says what the update changed for you.
 
 ## 2.4 – Copy everything from your phone
+- **2.4.3** (needs the Termux helper restarted: in Termux, kodi-share restart)
+  - New: Copy or move. Transfer / sort asks whether to move (each original is deleted once its copy is checked, as before) or copy (the originals stay where they are, for example on a USB stick). Resume and Same as last time remember which one you picked.
+  - New: the whole-phone copy can move too. The phone deletes each file once the library has it (copied and checked, or already there as good or better). Run it in Move mode to clear phone copies of what's already in the library. You see the list before anything is copied or deleted, and top folders like Movies and Music are never removed.
+  - New: copies made for a portable DVD player (Xvid or DivX AVI, or MPEG-4/H.264 MP4, at DVD size) that have a better copy in the library are kept in _Unpacked/DVD quality, arranged like the library (TV/Show/Season 01, Movies/...), ready to copy to a USB stick. This includes a DVD copy that a better one replaces.
+  - Duplicate videos from the phone are parked in _Unpacked on the library drive, not on the phone, so they no longer use phone space.
+  - Sortovia keeps its own record of finished downloads on the Kodi device, so they stay on Downloads even when the download app drops them (for example a computer's torrent app removing them after seeding). Clear finished, or "Take it off this list", removes them.
 - **2.4.2** (needs the Termux helper restarted: in Termux, kodi-share restart)
   - Fixed: choosing "Move in background" still froze Sortovia's menus until the whole move finished. The copying now really runs in the background: you can keep using Sortovia (and leave it) while it copies, and the result is shown when it's done. A move you start meanwhile waits its turn.
   - Fixed: finished downloads dropped off Downloads by themselves. The phone forgot them whenever it or its helper restarted, and ones already moved to the library were hidden after a day. Every finished download now stays listed, as "In your library" once moved, until you clear it.

@@ -1445,6 +1445,7 @@ SCAN_SKIP = {"android", "lost.dir", "system volume information", "dcim", "$recyc
              "notifications", "alarms", "ringtones", "recordings"}  # app data, camera, phone sounds
 PARTIAL_EXTS = (".part", ".crdownload", ".aria2", ".!qb", ".tmp")
 WHOLE = {"proc": None}
+SCANNED = {}  # "Phone/Movies/x.mkv" -> size, from the last scan: the only files Move may delete
 
 
 def phone_roots(storage="/storage"):
@@ -1479,7 +1480,46 @@ def scan_phone(roots, exts):
                     continue
                 rel = os.path.relpath(os.path.join(here, f), top).replace(os.sep, "/")
                 out.append({"path": name + "/" + rel, "size": size})
+    SCANNED.clear()
+    SCANNED.update((f["path"], f["size"]) for f in out)
     return out
+
+
+def delete_copied(paths, keep_music=False):
+    """Move from the whole phone: the Xbox has copied and checked these, so the phone deletes them. Only files
+    from the last scan that haven't changed since; keep_music: never one inside Music (the copies kept there).
+    Folders left empty go too, but never a top folder of a storage (Movies, Music, Download ...)."""
+    deleted, failed = 0, []
+    music = os.path.realpath(MUSIC_DIR) + os.sep
+    roots = dict(phone_roots())
+    for rel in paths:
+        real = _whole_path(rel)
+        if not real or rel not in SCANNED or ".." in rel.split("/") or not os.path.isfile(real):
+            failed.append(rel)
+            continue
+        if keep_music and os.path.realpath(real).startswith(music):
+            continue
+        try:
+            if os.path.getsize(real) != SCANNED[rel]:
+                failed.append(rel)  # changed since the scan: left alone
+                continue
+            os.remove(real)
+            deleted += 1
+            SCANNED.pop(rel, None)
+        except OSError as e:
+            log("couldn't delete %s: %s" % (rel, e))
+            failed.append(rel)
+            continue
+        top = os.path.realpath(roots[rel.split("/", 1)[0]])
+        here = os.path.dirname(real)  # emptied folders go, never a top one (Movies, Music, Download ...)
+        while os.path.realpath(here) != top and os.path.dirname(os.path.realpath(here)) != top:
+            try:
+                os.rmdir(here)  # only when empty
+            except OSError:
+                break
+            here = os.path.dirname(here)
+    log("deleted %d copied file(s) from the phone (%d left)" % (deleted, len(failed)))
+    return {"deleted": deleted, "failed": failed}
 
 
 def whole_share_cmd(rclone, roots, port, pw):
@@ -2048,6 +2088,8 @@ class Handler(BaseHTTPRequestHandler):
         if u.path == "/phone/scan":  # {"exts"}: media on internal storage and the SD card(s), in one pass
             roots = phone_roots()
             return self._send({"files": scan_phone(roots, b.get("exts") or []), "roots": [n for n, _ in roots]})
+        if u.path == "/phone/delete":  # {"files": [paths from the scan], "keep_music"?}: Move, after the copies
+            return self._send(delete_copied(b.get("files") or [], bool(b.get("keep_music"))))
         if u.path == "/phone/whole":  # {"stop"?}: the read-only share of the whole phone (port 8086)
             return self._send(whole_share(bool(b.get("stop"))))
         if u.path == "/phone/music":
