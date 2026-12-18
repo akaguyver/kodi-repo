@@ -3,6 +3,9 @@
 Newest first. Each line says what the update changed for you.
 
 ## 2.4 – Copy everything from your phone
+- **2.4.7**
+  - Fixed: Download on a search result could freeze the screen. The "Sending to Real-Debrid" progress box opened behind Sortovia's screen, so nothing could be pressed and Kodi had to be closed, which also lost the download. It now uses Sortovia's own progress screen, and B cancels it.
+  - Finished downloads are listed newest first, so the episode or video that just finished is at the top.
 - **2.4.6**
   - New, for Xbox: Settings > General > Updates and backup > Xbox: stop the error when Kodi starts. On an Xbox, Kodi's Version Check add-on fails every time Kodi starts (Xbox apps can't start the program it uses), so Kodi shows an error. This turns it off. Kodi still updates through the Microsoft Store, and you can turn it back on from the same place.
   - Saving DVD-player copies (and parking other duplicates in _Unpacked) now shows its own progress, "Saving DVD-player copies: 12 of 50". Before, the bar stayed at 97% on the last file copied and looked stuck.
