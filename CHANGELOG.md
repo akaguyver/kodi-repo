@@ -3,6 +3,14 @@
 Newest first. Each line says what the update changed for you.
 
 ## 2.4 – Copy everything from your phone
+- **2.4.5**
+  - New: Library > Tidy the library > Two copies of the same episode or movie. Finds folders holding the same episode twice (for example Show S01E01.mkv and Show S01E01.mp4), shows the list, and keeps the best copy. A copy made for a portable DVD player goes to _Unpacked/DVD quality, arranged like the library; any other worse copy goes to _Replaced. Nothing is deleted.
+  - New: Library > Tidy the library > Name every show for Kodi. Puts a tvshow.nfo with the show's TMDB (or IMDb) link in each show's folder, so Kodi never has to guess a show from its folder name. One you already have is never changed.
+  - Clean the library moved to Library > Tidy the library.
+  - Fixed: after removing a "show" Kodi had made from a Season folder, Sortovia scanned that show's folder again, which made the same wrong show again, so that season's episodes never stayed in the library. It no longer scans it again, and notes the folder instead.
+  - Sortovia now writes in its log what Kodi has stored for a show's folder before scanning it, to find why Kodi sometimes takes Season folders for shows.
+  - Fixed: choosing Copy on Transfer / sort still asked every move question (leftovers, .nfo files, subtitles, videos without your language, what to do with replaced copies). Copy now goes straight to the plan, using your last choices for the library.
+  - Fixed: B on a Transfer / sort question left all the questions. It now goes back one question; B on the first one leaves. Back on the whole-phone Move note returns to Copy or move.
 - **2.4.3** (needs the Termux helper restarted: in Termux, kodi-share restart)
   - New: Copy or move. Transfer / sort asks whether to move (each original is deleted once its copy is checked, as before) or copy (the originals stay where they are, for example on a USB stick). Resume and Same as last time remember which one you picked.
   - New: the whole-phone copy can move too. The phone deletes each file once the library has it (copied and checked, or already there as good or better). Run it in Move mode to clear phone copies of what's already in the library. You see the list before anything is copied or deleted, and top folders like Movies and Music are never removed.
