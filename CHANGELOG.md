@@ -3,6 +3,9 @@
 Newest first. Each line says what the update changed for you.
 
 ## 2.4 – Copy everything from your phone
+- **2.4.16**
+  - Fixed: Library > Tidy the library > Fix music folder names showed nothing while it looked through your music and renamed folders. It now shows a progress page (folders read, then which folder is being renamed) with Cancel.
+  - Fixed: Fix music folder names left half the folders alone when the song was already in the right folder. The extra copy (same song, same size or smaller) is now removed, and any other problem is written to the log with its reason.
 - **2.4.15**
   - Fixed: made-up shows (a Season folder showing up as a show with another name) kept coming back after every episode Auto move added. Kodi was asked to scan only the show's own folder, which has no TV setting, so it guessed. It now scans the TV folder, which finds the new episode and doesn't guess.
   - Fixed: a sort of the whole phone could move a finished episode out of a BiglyBT season that was still downloading. BiglyBT then said the file was closed and needed Re-verify. A sort now leaves files of unfinished BiglyBT torrents alone; Auto move still moves each finished episode safely (it marks it Do not download first, as before).
