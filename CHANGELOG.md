@@ -3,6 +3,9 @@
 Newest first. Each line says what the update changed for you.
 
 ## 2.4 – Copy everything from your phone
+- **2.4.17**
+  - Fixed: a BiglyBT season stopping with "Disk read error: read failed: file is closed" (or "Data Missing") after one of its episodes was moved to the Xbox. Sortovia now re-checks the torrent (what Re-verify does) and starts it again by itself, at most every 5 minutes.
+  - Fixed: Fix music folder names still left the old folders ("copy failed - original kept"). Kodi read the %2C in the old folder's name as a comma and looked in a folder that wasn't there. The name is now passed to Kodi the right way, so the songs move and the old folder goes.
 - **2.4.16**
   - Fixed: Library > Tidy the library > Fix music folder names showed nothing while it looked through your music and renamed folders. It now shows a progress page (folders read, then which folder is being renamed) with Cancel.
   - Fixed: Fix music folder names left half the folders alone when the song was already in the right folder. The extra copy (same song, same size or smaller) is now removed, and any other problem is written to the log with its reason.
