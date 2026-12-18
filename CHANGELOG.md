@@ -3,6 +3,9 @@
 Newest first. Each line says what the update changed for you.
 
 ## 2.4 – Copy everything from your phone
+- **2.4.10**
+  - Fixed: after sending torrents to Real-Debrid (from Search or Missing episodes) the page stopped answering clicks until the torrents finished. Sortovia now watches Real-Debrid in the background, so you can keep browsing.
+
 - **2.4.9**
   - Fixed: a torrent Real-Debrid never started (stuck at 0%) waited 30 minutes before Sortovia sent it to the torrent app instead. It now gives up after 10 minutes, or 4 minutes when Real-Debrid says nobody is sharing it.
 
