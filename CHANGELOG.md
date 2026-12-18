@@ -3,6 +3,9 @@
 Newest first. Each line says what the update changed for you.
 
 ## 2.4 – Copy everything from your phone
+- **2.4.8**
+  - New: a Real-Debrid tab along the top of Downloads. A torrent you sent to Real-Debrid that Real-Debrid is still fetching used to be on no list at all until it reached the phone. It's listed there now as "Waiting on download from Real-Debrid", and moves to the phone's list by itself when Real-Debrid has it. You can stop waiting for it, or delete it from Real-Debrid too.
+  - New: a search result you already sent to Downloads says "Sent to Downloads" on the right, on later searches too, so you don't send the same file twice. (One already in your library still says "In your library".)
 - **2.4.7**
   - Fixed: Download on a search result could freeze the screen. The "Sending to Real-Debrid" progress box opened behind Sortovia's screen, so nothing could be pressed and Kodi had to be closed, which also lost the download. It now uses Sortovia's own progress screen, and B cancels it.
   - Finished downloads are listed newest first, so the episode or video that just finished is at the top.
