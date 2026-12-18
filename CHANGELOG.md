@@ -3,6 +3,10 @@
 Newest first. Each line says what the update changed for you.
 
 ## 2.4 – Copy everything from your phone
+- **2.4.12**
+  - New: Start now on a YouTube video downloads it at the same time as the one already running, instead of putting that one back in the queue. This part lives in the phone helper, so it needs the helper updated on the phone.
+  - Fixed: Tidy the library > Add new files to the library showed nothing while Kodi scanned. It now shows a progress page with how many episodes and films it has found, and says what was added at the end.
+
 - **2.4.11**
   - New: Library > Tidy the library > Add new files to the library. Kodi looks through every video folder for episodes and films it doesn't have yet. Use it when files you moved to the drive don't show up. A few extra shows may appear; Clean the library removes the empty ones.
 

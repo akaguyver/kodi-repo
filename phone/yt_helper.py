@@ -352,6 +352,14 @@ LOCK = threading.Lock()
 WAKE = threading.Event()
 JOBS = []
 CURRENT = {"proc": None, "id": None}
+EXTRA = {}  # 2.4.12: videos started by hand beside the queue's: {job id: process}
+
+
+def proc_of(jid):
+    """The yt-dlp process running a job, whether the queue started it or Start now did."""
+    if CURRENT["id"] == jid and CURRENT["proc"]:
+        return CURRENT["proc"]
+    return EXTRA.get(jid)
 
 
 def save_jobs():
@@ -536,7 +544,7 @@ def job_cmd(job):
     ]
 
 
-def run_job(job):
+def run_job(job, extra=False):
     os.makedirs(OUT, exist_ok=True)
     os.makedirs(TMP, exist_ok=True)
     adopt_leftovers(job)
@@ -549,7 +557,10 @@ def run_job(job):
     cmd = job_cmd(job)
     log("downloading %s (%s)" % (job.get("title") or "", job["url"]))
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, bufsize=1)
-    CURRENT["proc"], CURRENT["id"] = proc, job["id"]
+    if extra:
+        EXTRA[job["id"]] = proc
+    else:
+        CURRENT["proc"], CURRENT["id"] = proc, job["id"]
     err_lines = []
     t = threading.Thread(target=lambda: err_lines.extend(proc.stderr), daemon=True)
     t.start()
@@ -582,7 +593,10 @@ def run_job(job):
     proc.wait()
     t.join(5)
     with LOCK:
-        CURRENT["proc"] = CURRENT["id"] = None
+        if extra:
+            EXTRA.pop(job["id"], None)
+        else:
+            CURRENT["proc"] = CURRENT["id"] = None
         if job["state"] == "cancelled":  # removed while it ran: its part goes too
             drop_job_files(job)
             if job in JOBS:
@@ -638,6 +652,17 @@ def publish(path):
     os.replace(part, final)
     os.remove(path)
     return os.path.basename(final)
+
+
+def run_extra(job):
+    """A video started by hand (Start now): its own download beside the queue's."""
+    try:
+        run_job(job, extra=True)
+    except Exception as e:
+        with LOCK:
+            job["state"], job["error"] = "failed", str(e)[:300]
+            save_jobs()
+    WAKE.set()
 
 
 def worker():
@@ -1873,8 +1898,8 @@ class Handler(BaseHTTPRequestHandler):
                 hit = [j for j in JOBS if (b.get("all") or j["id"] == b.get("id")) and
                        j["state"] in (("queued", "downloading") if pause else ("paused",))]
                 for j in hit:
-                    if pause and j["state"] == "downloading" and CURRENT["id"] == j["id"] and CURRENT["proc"]:
-                        CURRENT["proc"].terminate()  # yt-dlp keeps the part file and carries on from it later
+                    if pause and j["state"] == "downloading" and proc_of(j["id"]):
+                        proc_of(j["id"]).terminate()  # yt-dlp keeps the part file and carries on from it later
                     j["state"] = "paused" if pause else "queued"
                     j["speed"] = j["eta"] = ""
                 save_jobs()
@@ -1885,9 +1910,9 @@ class Handler(BaseHTTPRequestHandler):
         if u.path == "/yt/cancel":
             with LOCK:
                 job = next((j for j in JOBS if j["id"] == b.get("id")), None)
-                if job and job["state"] == "downloading" and CURRENT["id"] == job["id"] and CURRENT["proc"]:
+                if job and job["state"] == "downloading" and proc_of(job["id"]):
                     job["state"] = "cancelled"
-                    CURRENT["proc"].terminate()
+                    proc_of(job["id"]).terminate()
                 elif job:
                     JOBS.remove(job)
                     if job["state"] != "done" and not b.get("keep"):  # keep: Try again carries on from it
@@ -1899,17 +1924,15 @@ class Handler(BaseHTTPRequestHandler):
         if u.path == "/yt/move":
             return self._send({"ok": move_job(b.get("id"), b.get("to"))})
         if u.path == "/yt/start_now":
-            run = None
-            with LOCK:
+            job = None
+            with LOCK:  # 2.4.12: it downloads beside the running one(s); nothing is stopped
                 job = next((j for j in JOBS if j["id"] == b.get("id") and j["state"] in ("queued", "paused")), None)
                 if job:
-                    job["state"] = "queued"
-                    run = next((j for j in JOBS if j["id"] == CURRENT["id"] and j["state"] == "downloading"), None)
-                    if run and CURRENT["proc"]:
-                        run["state"], run["speed"], run["eta"] = "queued", "", ""
-                        CURRENT["proc"].terminate()  # yt-dlp keeps its part; it carries on after this one
-            ok = bool(job) and move_job(job["id"], "top")
-            return self._send({"ok": ok})
+                    job["state"], job["error"] = "downloading", ""
+                    save_jobs()
+            if job:
+                threading.Thread(target=run_extra, args=(job,), daemon=True).start()
+            return self._send({"ok": bool(job)})
         if u.path == "/yt/leftovers/delete":
             return self._send({"ok": delete_leftover(b.get("key") or "")})
         if u.path == "/yt/settings":
@@ -2249,13 +2272,13 @@ def unpack_music(rel):
 
 
 def _stop_now(sig, frame):
-    p = CURRENT.get("proc")
-    if p:
-        try:
-            p.terminate()
-            p.wait(5)
-        except Exception:
-            pass
+    for p in [CURRENT.get("proc")] + list(EXTRA.values()):
+        if p:
+            try:
+                p.terminate()
+                p.wait(5)
+            except Exception:
+                pass
     os._exit(0)
 
 
