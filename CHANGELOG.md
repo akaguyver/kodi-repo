@@ -3,6 +3,9 @@
 Newest first. Each line says what the update changed for you.
 
 ## 2.4 – Copy everything from your phone
+- **2.4.11**
+  - New: Library > Tidy the library > Add new files to the library. Kodi looks through every video folder for episodes and films it doesn't have yet. Use it when files you moved to the drive don't show up. A few extra shows may appear; Clean the library removes the empty ones.
+
 - **2.4.10**
   - Fixed: after sending torrents to Real-Debrid (from Search or Missing episodes) the page stopped answering clicks until the torrents finished. Sortovia now watches Real-Debrid in the background, so you can keep browsing.
 
