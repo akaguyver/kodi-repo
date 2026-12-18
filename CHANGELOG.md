@@ -3,6 +3,9 @@
 Newest first. Each line says what the update changed for you.
 
 ## 2.4 – Copy everything from your phone
+- **2.4.9**
+  - Fixed: a torrent Real-Debrid never started (stuck at 0%) waited 30 minutes before Sortovia sent it to the torrent app instead. It now gives up after 10 minutes, or 4 minutes when Real-Debrid says nobody is sharing it.
+
 - **2.4.8**
   - New: a Real-Debrid tab along the top of Downloads. A torrent you sent to Real-Debrid that Real-Debrid is still fetching used to be on no list at all until it reached the phone. It's listed there now as "Waiting on download from Real-Debrid", and moves to the phone's list by itself when Real-Debrid has it. You can stop waiting for it, or delete it from Real-Debrid too.
   - New: a search result you already sent to Downloads says "Sent to Downloads" on the right, on later searches too, so you don't send the same file twice. (One already in your library still says "In your library".)
