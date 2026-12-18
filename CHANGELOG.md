@@ -3,6 +3,10 @@
 Newest first. Each line says what the update changed for you.
 
 ## 2.4 – Copy everything from your phone
+- **2.4.6**
+  - New, for Xbox: Settings > General > Updates and backup > Xbox: stop the error when Kodi starts. On an Xbox, Kodi's Version Check add-on fails every time Kodi starts (Xbox apps can't start the program it uses), so Kodi shows an error. This turns it off. Kodi still updates through the Microsoft Store, and you can turn it back on from the same place.
+  - Saving DVD-player copies (and parking other duplicates in _Unpacked) now shows its own progress, "Saving DVD-player copies: 12 of 50". Before, the bar stayed at 97% on the last file copied and looked stuck.
+  - The plan now says DVD-player copies go to (or, with Copy, are copied to) _Unpacked/DVD quality, instead of "kept in case their audio is the right one".
 - **2.4.5**
   - New: Library > Tidy the library > Two copies of the same episode or movie. Finds folders holding the same episode twice (for example Show S01E01.mkv and Show S01E01.mp4), shows the list, and keeps the best copy. A copy made for a portable DVD player goes to _Unpacked/DVD quality, arranged like the library; any other worse copy goes to _Replaced. Nothing is deleted.
   - New: Library > Tidy the library > Name every show for Kodi. Puts a tvshow.nfo with the show's TMDB (or IMDb) link in each show's folder, so Kodi never has to guess a show from its folder name. One you already have is never changed.
