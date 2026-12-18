@@ -3,6 +3,13 @@
 Newest first. Each line says what the update changed for you.
 
 ## 2.4 – Copy everything from your phone
+- **2.4.13**
+  - Fixed: short shows were skipped as samples. An episode with a number (S01E03) now counts as real from 10 MB, instead of 50 MB. Clips without an episode number still need 50 MB.
+  - New: Library > Tidy the library > Bring back missing episodes from _Unpacked. Finds episodes and films parked in _Unpacked that the library doesn't have, shows the list, and moves them back after you say yes. Nothing is replaced or deleted. Of several copies of one episode, the best comes back.
+  - Fixed: "Add new files to the library" skipped the Movies and Music Videos folders (Kodi said the folder "does not exist"). It now scans them by the exact path Kodi stores.
+  - The scan screen now says about how long is left, from how long the last scan took.
+  - Fixed: Start now on a YouTube video downloads it beside the running one in the Sortovia Helper app too (Helper 0.1.17); before, only the Termux helper did.
+
 - **2.4.12**
   - New: Start now on a YouTube video downloads it at the same time as the one already running, instead of putting that one back in the queue. This part lives in the phone helper, so it needs the helper updated on the phone.
   - Fixed: Tidy the library > Add new files to the library showed nothing while Kodi scanned. It now shows a progress page with how many episodes and films it has found, and says what was added at the end.
