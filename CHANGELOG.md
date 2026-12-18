@@ -3,6 +3,15 @@
 Newest first. Each line says what the update changed for you.
 
 ## 2.4 – Copy everything from your phone
+- **2.4.15**
+  - Fixed: made-up shows (a Season folder showing up as a show with another name) kept coming back after every episode Auto move added. Kodi was asked to scan only the show's own folder, which has no TV setting, so it guessed. It now scans the TV folder, which finds the new episode and doesn't guess.
+  - Fixed: a sort of the whole phone could move a finished episode out of a BiglyBT season that was still downloading. BiglyBT then said the file was closed and needed Re-verify. A sort now leaves files of unfinished BiglyBT torrents alone; Auto move still moves each finished episode safely (it marks it Do not download first, as before).
+  - Fixed: music from the phone got folders like Artist%2C%20Name. New music now gets a real comma and space.
+  - New: Library > Tidy the library > Fix music folder names. Renames existing folders with %2C%20 style codes (after you see the list), then updates Kodi's music library for them. Songs only change folder.
+  - YouTube: React, Preact and other web lessons go to Tutorials > Web Development, and AI videos to Tutorials > AI. A video found with a search goes into a folder named for that search.
+  - YouTube: festival sets and concerts (Lost Lands and others) go to Music Videos.
+  - YouTube: there is one catch-all folder now, YouTube videos. Lessons with no known program go there too instead of Tutorials > Other.
+  - Settings > YouTube > Tidy YouTube folders also moves concerts and music videos out of YouTube videos into Music Videos, and makes a folder from any word that is in 3 or more titles left in YouTube videos or Tutorials > Other.
 - **2.4.14**
   - Fixed: Transfer / sort > My phone over Wi-Fi trapped you in the folder list. B at the top of the list now takes you back to "Where are the downloads?" instead of carrying on with all of Download.
   - Fixed: scanning the whole phone and SD card said "the phone's share didn't start" when an older share was still running on the phone. The helper now stops the old one first.
