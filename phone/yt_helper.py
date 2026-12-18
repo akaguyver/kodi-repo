@@ -531,6 +531,8 @@ def job_cmd(job):
         # keep retrying pieces instead of failing the whole video.
         "--retries", "15", "--fragment-retries", "30", "--retry-sleep", "fragment:exp=1:30",
         "--socket-timeout", "30",
+        # 2.4.18: faster: pieces of a video fetched 4 at a time, and in 10 MB requests (YouTube slows one long request)
+        "--concurrent-fragments", "4", "--http-chunk-size", "10M",
         # Whole download (and the final merge) happens in TMP, outside the share; publish() then
         # copies it in under a hidden name and renames it, so Sortovia never sees half a file.
         "-P", job_dir(job), "-o", "%(title)s.%(ext)s",
@@ -665,9 +667,34 @@ def run_extra(job):
     WAKE.set()
 
 
+AUTO_YT_GAP = 600  # seconds a failed download waits before it is tried again by itself
+AUTO_YT_MAX = 6  # tries by itself; after that it stays Failed for the person
+PERMANENT_RE = re.compile(r"private video|video unavailable|has been removed|account.*terminated|members-only|"
+                          r"age-restricted|not available in your country|copyright|sign in to confirm|not a valid URL", re.I)
+
+
+def yt_auto_retry(now=None):
+    """2.4.18: a failed download goes back on the queue by itself after ten minutes, up to six times (what was
+    downloaded is kept). Not for a video that is gone, private or blocked: trying again won't help. Returns how many."""
+    now = time.time() if now is None else now
+    n = 0
+    for j in JOBS:
+        if j["state"] != "failed" or j.get("auto", 0) >= AUTO_YT_MAX or PERMANENT_RE.search(j.get("error") or ""):
+            continue
+        if now - j.setdefault("failed_at", now) < AUTO_YT_GAP:
+            continue
+        j["auto"] = j.get("auto", 0) + 1
+        j["state"], j["error"] = "queued", ""
+        j.pop("failed_at", None)
+        log("failed download back on the queue by itself (%d of %d): %s" % (j["auto"], AUTO_YT_MAX, j["url"]))
+        n += 1
+    return n
+
+
 def worker():
     while True:
         with LOCK:
+            yt_auto_retry()
             job = next((j for j in JOBS if j["state"] == "queued"), None)
             if job:
                 job["state"] = "downloading"

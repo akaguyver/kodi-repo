@@ -3,6 +3,10 @@
 Newest first. Each line says what the update changed for you.
 
 ## 2.4 – Copy everything from your phone
+- **2.4.18**
+  - Fixed: made-up shows (Season folders as shows) came back on every start. Kodi looks for a show's settings under the TV folder written D:/TV/, but saves the TV folder as D:/TV\ with the settings, so scans guessed. Sortovia now gives the other spelling the same settings.
+  - Library > Tidy the library > Name every show for Kodi now shows progress (show by show, with Cancel) and says how many shows already had a tvshow.nfo, how many were written, and how many have no TMDB or IMDb number yet.
+  - YouTube downloads: pieces are fetched four at a time and in 10 MB requests, which is usually much faster than one long request. A failed download goes back on the queue by itself after ten minutes, up to six times (not for private or removed videos). Needs the phone helper updated.
 - **2.4.17**
   - Fixed: a BiglyBT season stopping with "Disk read error: read failed: file is closed" (or "Data Missing") after one of its episodes was moved to the Xbox. Sortovia now re-checks the torrent (what Re-verify does) and starts it again by itself, at most every 5 minutes.
   - Fixed: Fix music folder names still left the old folders ("copy failed - original kept"). Kodi read the %2C in the old folder's name as a comma and looked in a folder that wasn't there. The name is now passed to Kodi the right way, so the songs move and the old folder goes.
