@@ -1555,6 +1555,25 @@ def whole_share_cmd(rclone, roots, port, pw):
             "--log-level", "NOTICE"]
 
 
+def _kill_stale_share(port):
+    """Stop any rclone still serving --addr :port (the helper forgets its child when it restarts)."""
+    needle = "--addr :%d" % port
+    for pid in os.listdir("/proc"):
+        if not pid.isdigit() or int(pid) == os.getpid():
+            continue
+        try:
+            with open("/proc/%s/cmdline" % pid, "rb") as f:
+                cmd = f.read().replace(b"\0", b" ").decode("utf-8", "replace")
+        except OSError:
+            continue
+        if "rclone" in cmd and "serve webdav" in cmd and needle in cmd:
+            try:
+                os.kill(int(pid), 15)
+            except OSError:
+                pass
+            time.sleep(0.5)
+
+
 def whole_share(stop=False):
     """Start (or stop) the read-only whole-phone share. {"port", "roots"} or {"error"}."""
     p = WHOLE["proc"]
@@ -1569,6 +1588,7 @@ def whole_share(stop=False):
         if not rclone:
             return {"error": "rclone isn't installed on the phone (in Termux: pkg install rclone)"}
         log_f = open(os.path.join(CONF, "whole_share.log"), "ab")
+        _kill_stale_share(WHOLE_PORT)  # an rclone left over from before a helper restart still holds the port
         WHOLE["proc"] = subprocess.Popen(whole_share_cmd(rclone, roots, WHOLE_PORT, password()),
                                          stdout=log_f, stderr=log_f, stdin=subprocess.DEVNULL)
         time.sleep(2)

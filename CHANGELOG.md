@@ -3,6 +3,9 @@
 Newest first. Each line says what the update changed for you.
 
 ## 2.4 – Copy everything from your phone
+- **2.4.14**
+  - Fixed: Transfer / sort > My phone over Wi-Fi trapped you in the folder list. B at the top of the list now takes you back to "Where are the downloads?" instead of carrying on with all of Download.
+  - Fixed: scanning the whole phone and SD card said "the phone's share didn't start" when an older share was still running on the phone. The helper now stops the old one first.
 - **2.4.13**
   - Fixed: short shows were skipped as samples. An episode with a number (S01E03) now counts as real from 10 MB, instead of 50 MB. Clips without an episode number still need 50 MB.
   - New: Library > Tidy the library > Bring back missing episodes from _Unpacked. Finds episodes and films parked in _Unpacked that the library doesn't have, shows the list, and moves them back after you say yes. Nothing is replaced or deleted. Of several copies of one episode, the best comes back.
