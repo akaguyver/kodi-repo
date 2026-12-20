@@ -2,6 +2,15 @@
 
 Newest first. Each line says what the update changed for you.
 
+## 2.8 – Auto-pick choices
+- **2.8.0**
+  - Auto-pick settings gained: an ideal size per episode (it tries the closest size first, then moves outward), a 480p fallback after 720p, a codec order (H.265, H.264, AV1, XviD in the order you like) and saved setups. High, DVD and Low quality are built in, and you can save your own.
+  - Picture can now be 1080p, 720p or 480p. DVD rips with no "p" in the name count as 480p.
+  - Search details now include the uploader's own description (encoder, bit rate, audio) for results from The Pirate Bay and Nyaa, plus the date added and leechers.
+  - Downloads: auto-pick rows no longer run into the words beside them. A finished one says "audio language not confirmed" instead of looking stuck on "Check audio".
+  - Season packs menu shows a tick beside the current choice, and its card is no longer cut off.
+  - Bring in another TV folder: finds folders by the show's name even when the show's own folder has a different name (such as a year or "US"), and lets you tick several folders at once.
+
 ## 2.7 – Auto-pick
 - **2.7.2**
   - Fixed: featurettes downloaded on the phone were skipped, because spaces in their names weren't read properly.
