@@ -3,6 +3,13 @@
 Newest first. Each line says what the update changed for you.
 
 ## 2.7 – Auto-pick
+- **2.7.1**
+  - On the Search page, X now means Details everywhere: on a search result, a missing episode, or a show or movie in Discover.
+  - Edit search words is now a button inside the details of a missing episode or Discover row.
+  - X on Auto-pick ticked opens the auto-pick settings. They're also under Settings > Search and missing episodes.
+  - Discover: each row has a Trailer button, which plays in Kodi's YouTube add-on.
+  - Fixed: Season packs looked like it did nothing when pressed. It now opens a menu: first episodes first, or any order.
+  - Fixed: holding A did not open details, although the last version said it did. Use X.
 - **2.7.0**
   - Auto-pick: on the Missing episodes page, tick episodes and press Auto-pick ticked. It chooses a release for each one (for example Example Show S02E03) and downloads it through Real-Debrid.
   - Settings > Real-Debrid > Auto-pick settings sets the audio language, whether 720p is allowed when there's no 1080p, the largest size per episode, the fewest seeders, and how long a stuck download waits.
