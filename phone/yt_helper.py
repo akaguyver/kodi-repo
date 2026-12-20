@@ -2058,7 +2058,16 @@ class Handler(BaseHTTPRequestHandler):
                         if opts.get("out") and os.path.isfile(done) and os.path.getsize(done) > 0:
                             return self._send({"id": "", "already": True, "done": True})
                     if kind == "Real-Debrid":  # a plain file from a server: never waits behind torrents with no peers
-                        gid = aria("aria2.addUri", [uri], opts, 0)  # front of the queue
+                        # behind the Real-Debrid files already waiting (a pack keeps its order), ahead of torrents
+                        rd_dir = os.path.normcase(os.path.join(TOR_WORK, "Real-Debrid"))
+                        ahead = 0
+                        try:
+                            for d in aria("aria2.tellWaiting", 0, 1000, ["gid", "dir"]):
+                                if os.path.normcase(d.get("dir") or "").startswith(rd_dir):
+                                    ahead += 1
+                        except Exception:
+                            ahead = 0
+                        gid = aria("aria2.addUri", [uri], opts, ahead)
                     else:
                         gid = aria("aria2.addUri", [uri], opts)
                     log("torrent added: %s" % (b.get("name") or uri[:60]))

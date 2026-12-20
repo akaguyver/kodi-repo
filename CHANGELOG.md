@@ -2,6 +2,16 @@
 
 Newest first. Each line says what the update changed for you.
 
+## 2.5 – Packs, ticking and fewer freezes
+- **2.5.0** (get the new Sortovia Helper app too, or packs download backwards)
+  - Downloads shows a pack as one row that opens to its folders and episodes. X ticks or unticks the whole pack, Y ticks one row, and remove, move and the other actions work on everything ticked. Tick all / Untick all are in the row menu.
+  - Fixed: many buttons froze the screen until they finished (Downloads, Search, Discover, Missing episodes, sending downloads, Move finished, Real-Debrid and YouTube menus). They now work in the background with a note in the top right, or show a page with Cancel.
+  - Fixed: Real-Debrid downloaded episodes you already had. It now checks your library first and remembers what it has fetched.
+  - Fixed: packs downloaded out of order.
+  - Fixed: made-up shows (Season folders listed as shows). Library > Tidy the library > Clean the library offers to remove the ones already there, and shows you the list first.
+  - The Real-Debrid auto-download setting is now a clear On/Off checkbox.
+  - Helper app: the update button now installs updates itself (from the next update on).
+
 ## 2.4 – Copy everything from your phone
 - **2.4.18**
   - Fixed: made-up shows (Season folders as shows) came back on every start. Kodi looks for a show's settings under the TV folder written D:/TV/, but saves the TV folder as D:/TV\ with the settings, so scans guessed. Sortovia now gives the other spelling the same settings.
