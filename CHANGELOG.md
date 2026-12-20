@@ -2,6 +2,16 @@
 
 Newest first. Each line says what the update changed for you.
 
+## 2.9 – Phone downloads vs your library
+- **2.9.0**
+  - Settings > Phone and privacy > Compare phone with library: looks through the phone's Download folders and sorts every video into already in your library, not in your library, and left alone (unfinished, empty or still downloading). You can remove the ones already in your library, either into a holding folder on the phone that you can undo or by deleting them, after ticking which. You can bring over the rest, and Auto move takes them with its usual checks. A library entry whose file is missing from the drive, or tiny, doesn't count as having the episode.
+  - Auto-pick no longer checks the audio of shows made only in your language (TMDb says which), so those never get the "audio not confirmed" note.
+  - For the ones that are checked: once Kodi has scanned the file, the Downloads row says whether the file really has audio in your language.
+  - When an update arrives while Sortovia is open, a note says it is updating and will reopen by itself, so it doesn't look like a crash.
+  - Fixed: duplicates and replaced copies were parked in an _Unpacked or _Replaced folder inside a show's folder when a move's destination was that show. They go to the drive's main folder now, as they do for every other move.
+  - Moving extras into a show's Extras shows "Moving 3 of 20" with the file name and a bar that moves, so it no longer looks stuck.
+  - Developer menu: Test the IMDb Trailers add-on, to see whether it can play trailers in place of YouTube.
+
 ## 2.8 – Auto-pick choices
 - **2.8.1**
   - Settings > Phone and privacy > Clean up phone downloads: finds videos in the phone's Download folders that were never downloaded (all empty) or stopped part-way, shows them with sizes, and deletes the ones you tick after you confirm. Anything a torrent client is still downloading, or that was written to in the last half hour, is left alone.
