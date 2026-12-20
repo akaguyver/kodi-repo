@@ -2,6 +2,16 @@
 
 Newest first. Each line says what the update changed for you.
 
+## 2.7 – Auto-pick
+- **2.7.0**
+  - Auto-pick: on the Missing episodes page, tick episodes and press Auto-pick ticked. It chooses a release for each one (for example Example Show S02E03) and downloads it through Real-Debrid.
+  - Settings > Real-Debrid > Auto-pick settings sets the audio language, whether 720p is allowed when there's no 1080p, the largest size per episode, the fewest seeders, and how long a stuck download waits.
+  - It checks for your audio language (English, for example). When a release doesn't say, it reads the real audio tracks on Real-Debrid before downloading.
+  - A download that is stuck or fails is replaced with the next release.
+  - BiglyBT (or your other torrent client) is used only after every release has failed. A season pack goes to it whole.
+  - Downloads > Real-Debrid shows each Auto-pick job's progress, with Stop auto-pick in its options.
+  - Search: press X or hold A on a result for its details, with Check on Real-Debrid to see the real audio tracks.
+
 ## 2.6 – Remove from packs, TV extras
 - **2.6.0** (get the new Sortovia Helper app too)
   - Fixed: made-up TV shows (Season folders listed as shows) could come back after a scan. Clean the library now waits for a running scan to finish first.
