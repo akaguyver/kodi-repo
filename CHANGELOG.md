@@ -3,6 +3,9 @@
 Newest first. Each line says what the update changed for you.
 
 ## 2.9 – Phone downloads vs your library
+- **2.9.1**
+  - A show's Extras menu now lists "Move extras out..." and "Bring in another TV folder..." at the top, above the extras themselves.
+  - Folders left empty after moving extras out (or bringing a folder in) are deleted by themselves. A folder that still holds any file is left, so nothing else is touched.
 - **2.9.0**
   - Settings > Phone and privacy > Compare phone with library: looks through the phone's Download folders and sorts every video into already in your library, not in your library, and left alone (unfinished, empty or still downloading). You can remove the ones already in your library, either into a holding folder on the phone that you can undo or by deleting them, after ticking which. You can bring over the rest, and Auto move takes them with its usual checks. A library entry whose file is missing from the drive, or tiny, doesn't count as having the episode.
   - Auto-pick no longer checks the audio of shows made only in your language (TMDb says which), so those never get the "audio not confirmed" note.
