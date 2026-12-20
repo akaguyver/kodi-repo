@@ -2238,6 +2238,11 @@ def delete_in_share(rel):
             return {"error": str(e)}
     if not gone:
         return {"error": "not there: " + rel}
+    if len(top) > 2:  # the last file of a pack: its empty folder goes too
+        try:
+            os.rmdir(parent)
+        except OSError:
+            pass
     log("deleted %s (%d item(s))" % (rel, gone))
     return {"ok": gone}
 

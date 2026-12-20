@@ -2,6 +2,14 @@
 
 Newest first. Each line says what the update changed for you.
 
+## 2.6 – Remove from packs, TV extras
+- **2.6.0** (get the new Sortovia Helper app too)
+  - Fixed: made-up TV shows (Season folders listed as shows) could come back after a scan. Clean the library now waits for a running scan to finish first.
+  - Downloads: hold A on a pack or an episode for its options, including Remove, which asks whether to keep or delete the files.
+  - Downloads has a Remove button at the bottom for everything ticked. The Failed button moved into the Failed view.
+  - Downloads: X now opens the options instead of ticking the whole pack at once. Y still ticks.
+  - TV extras (behind the scenes, interviews) now go in the show's own Extras folder. Specials stay in Specials. A show's menu has Extras (Sortovia), which plays them and moves ones you already have, after showing you the list.
+
 ## 2.5 – Packs, ticking and fewer freezes
 - **2.5.0** (get the new Sortovia Helper app too, or packs download backwards)
   - Downloads shows a pack as one row that opens to its folders and episodes. X ticks or unticks the whole pack, Y ticks one row, and remove, move and the other actions work on everything ticked. Tick all / Untick all are in the row menu.
