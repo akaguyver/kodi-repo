@@ -3,6 +3,12 @@
 Newest first. Each line says what the update changed for you.
 
 ## 2.8 – Auto-pick choices
+- **2.8.1**
+  - Settings > Phone and privacy > Clean up phone downloads: finds videos in the phone's Download folders that were never downloaded (all empty) or stopped part-way, shows them with sizes, and deletes the ones you tick after you confirm. Anything a torrent client is still downloading, or that was written to in the last half hour, is left alone.
+  - Fixed: a move that Kodi's closing cut short (for example half a season) now starts again as soon as Kodi opens, instead of waiting half an hour and using up one of its tries.
+  - Fixed: moving a folder you picked from the phone's folder list found nothing ("0 files") because the phone's address was never filled in. It is now.
+  - Fixed: the torrent details page showed web-page code (such as line-break tags) in the uploader's description.
+  - Downloads: auto-pick rows use the whole row. Their name and details have more room, and the one word on the right sits at the far edge.
 - **2.8.0**
   - Auto-pick settings gained: an ideal size per episode (it tries the closest size first, then moves outward), a 480p fallback after 720p, a codec order (H.265, H.264, AV1, XviD in the order you like) and saved setups. High, DVD and Low quality are built in, and you can save your own.
   - Picture can now be 1080p, 720p or 480p. DVD rips with no "p" in the name count as 480p.
