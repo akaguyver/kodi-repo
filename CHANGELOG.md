@@ -3,6 +3,8 @@
 Newest first. Each line says what the update changed for you.
 
 ## 2.9 – Phone downloads vs your library
+- **2.9.2**
+  - When a folder is emptied by moving extras out or bringing a folder in, its leftover pictures, .nfo and note files are first moved to _Unpacked on the drive, like other leftovers, so the folder can be deleted. Videos and documents are never touched.
 - **2.9.1**
   - A show's Extras menu now lists "Move extras out..." and "Bring in another TV folder..." at the top, above the extras themselves.
   - Folders left empty after moving extras out (or bringing a folder in) are deleted by themselves. A folder that still holds any file is left, so nothing else is touched.
