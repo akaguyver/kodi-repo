@@ -3,6 +3,12 @@
 Newest first. Each line says what the update changed for you.
 
 ## 2.7 – Auto-pick
+- **2.7.2**
+  - Fixed: featurettes downloaded on the phone were skipped, because spaces in their names weren't read properly.
+  - Fixed: featurettes numbered like episodes now go to the show's Extras instead of becoming a show of their own.
+  - Titled OVAs stay with their show: in Specials when TMDb lists the title, otherwise in Extras.
+  - Hold a show > Extras > Bring in another TV folder: moves a stray folder into the show after you tick what to move. Nothing is deleted.
+  - Developer menu: Send the video library to my phone.
 - **2.7.1**
   - On the Search page, X now means Details everywhere: on a search result, a missing episode, or a show or movie in Discover.
   - Edit search words is now a button inside the details of a missing episode or Discover row.
