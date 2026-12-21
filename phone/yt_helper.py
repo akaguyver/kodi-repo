@@ -430,7 +430,7 @@ def _trailer_view(job):
             "path": "Trailers/" + job["file"] if job["state"] == "done" else ""}
 
 
-def add_job(url, title="", quality=None):
+def add_job(url, title="", quality=None, tags=None):
     with LOCK:
         for j in JOBS:
             if j["url"] == url and j["state"] in ("queued", "downloading", "paused"):
@@ -439,6 +439,8 @@ def add_job(url, title="", quality=None):
                "state": "queued", "pct": 0.0, "speed": "", "eta": "", "file": "", "error": "",
                "quality": quality if quality in QUALITIES else settings()["quality"],
                "added": time.strftime("%Y-%m-%d %H:%M")}
+        if isinstance(tags, dict):
+            job["tags"] = tags
         JOBS.append(job)
         save_jobs()
     WAKE.set()
@@ -658,7 +660,10 @@ def run_job(job, extra=False):
             job["state"], job["eta"], job["speed"] = "copying", "", ""
     if job["state"] == "copying":
         try:
-            name = publish(job["file"], TRAILERS if job.get("trailer") else None)
+            if job.get("tags"):
+                name = publish(*tag_song(job["file"], job["tags"]))
+            else:
+                name = publish(job["file"], TRAILERS if job.get("trailer") else None)
             drop_job_files(job)  # (only job.json and leftovers by now)
             with LOCK:
                 job["state"], job["pct"], job["file"] = "done", 100.0, name
@@ -684,6 +689,29 @@ def run_job(job, extra=False):
                 job["state"], job["error"] = "failed", explain(err)
                 log("failed: %s - %s" % (job["url"], job["error"]))
         save_jobs()
+
+
+def tag_song(path, tags):
+    """A playlist song's sound, named "Artist - Title" and tagged: (new path, the Music folder it goes to).
+    The comment says where it came from, so a better copy may replace it."""
+    safe = lambda s: re.sub(r'[\\/:*?"<>|]+', "_", (s or "").strip()).strip(". ")[:80]
+    artist, title, album = tags.get("artist") or "", tags.get("title") or "", tags.get("album") or ""
+    stem, ext = os.path.splitext(path)
+    name = " - ".join(x for x in (safe(artist.split(",")[0]), safe(title)) if x) or os.path.basename(stem)
+    new = os.path.join(os.path.dirname(path), name + ext)
+    cmd = [ffmpeg() or "ffmpeg", "-y", "-loglevel", "error", "-i", path, "-map", "0", "-c", "copy"]
+    for key, value in (("artist", artist), ("title", title), ("album", album), ("comment", "Sortovia: from YouTube")):
+        if value:
+            cmd += ["-metadata", "%s=%s" % (key, value)]
+    out = os.path.join(os.path.dirname(path), "tagged" + ext)
+    if subprocess.run(cmd + [out], capture_output=True, timeout=300).returncode == 0:
+        os.replace(out, new)
+        if new != path and os.path.exists(path):
+            os.remove(path)
+    else:
+        os.replace(path, new)  # untagged is still the song
+    folder = os.path.join(SHARE, "Music", *[x for x in (safe(artist.split(",")[0]), safe(album)) if x])
+    return new, folder
 
 
 def publish(path, out=None):
@@ -1989,7 +2017,7 @@ class Handler(BaseHTTPRequestHandler):
             if not url:
                 return self._send({"error": "that isn't a YouTube link"}, 400)
             cookies_status()
-            return self._send({"job": add_job(url, b.get("title", ""), b.get("quality"))})
+            return self._send({"job": add_job(url, b.get("title", ""), b.get("quality"), b.get("tags"))})
         if u.path in ("/yt/pause", "/yt/resume"):
             pause = u.path == "/yt/pause"
             with LOCK:
