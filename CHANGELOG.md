@@ -2,6 +2,24 @@
 
 Newest first. Each line says what the update changed for you.
 
+## 2.13 – Get the songs in a playlist
+- **2.13.1**
+  - Fixed: after Sortovia updated itself while it was open, Search could fail to open and new buttons could be missing until you closed and opened it again. It now waits until the whole update is in.
+  - New: RuTracker is a torrent source for music, music videos and Everything, with no account needed. Turn it off under Settings > Search sources.
+  - Music > DJ and playlists > My playlists opens the playlists from your connected account (Spotify for now).
+- **2.13.0**
+  - New: tick songs in a playlist and choose Get the ticked songs. It looks for torrents, then YouTube, and shows you the list before anything is sent. Needs Sortovia Helper 0.1.25.
+
+## 2.12 – Browse your Spotify playlists
+- **2.12.0**
+  - New: My playlists on the Search page shows your Spotify playlists, what's missing from your library, and searches for it.
+
+## 2.11 – Spotify playlists and streamed trailers
+- **2.11.0**
+  - New: paste a Spotify playlist link, after signing in to Spotify in the Sortovia Helper app.
+  - Trailers now stream instead of downloading first.
+  - The auto picker can use releases with few seeders when nothing better exists, and finished picks say Done.
+
 ## 2.10 – Trailers from your phone
 - **2.10.0**
   - New: the Trailer button in Discover now has your phone fetch the trailer and plays it from there, so no YouTube add-on is needed. Needs the updated Sortovia Helper app. The phone keeps only the latest trailer.

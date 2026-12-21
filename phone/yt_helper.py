@@ -1790,11 +1790,11 @@ def torrent_search(query, category="Everything"):
         return [], {}
     # Match Kodi's category to the indexes it enables. The safe indexes do not expose adult categories.
     categories = {
-        "Everything": ("knaben", "tpb", "nyaa", "tcsv", "yts"),
+        "Everything": ("knaben", "tpb", "nyaa", "tcsv", "yts", "rutracker"),
         "Movies": ("knaben", "tpb", "tcsv", "yts"),
         "TV": ("knaben", "tpb", "tcsv"),
-        "Music": ("knaben", "tpb", "nyaa", "tcsv"),
-        "Tutorials": ("knaben", "tpb", "nyaa", "tcsv", "yts"),
+        "Music": ("knaben", "tpb", "nyaa", "tcsv", "rutracker"),
+        "Tutorials": ("knaben", "tpb", "nyaa", "tcsv", "yts", "rutracker"),
         "Comics": ("knaben", "tpb", "nyaa", "tcsv", "yts"),
     }
     category = category if category in categories else "Everything"
@@ -1849,6 +1849,17 @@ def torrent_search(query, category="Everything"):
                 x = hit(h.get("title"), h.get("hash"), h.get("bytes"), h.get("seeders"),
                         "Knaben", h.get("magnetUrl", ""), h.get("date"), h.get("peers"))
                 if x: out.append(x)
+        elif ix == "rutracker":  # Knaben marks all of RuTracker "unsafe", so the search above never shows it
+            body = json.dumps({"search_type":"100%", "search_field":"title", "query":clean_q,
+                "size":300, "from":0, "order_by":"seeders", "order_direction":"desc",
+                "hide_unsafe":False, "hide_xxx":True}).encode()
+            data = json.loads(get("https://api.knaben.org/v1", body, True))
+            for h in data.get("hits", []):
+                if "rutracker" not in str(h.get("tracker")).lower():
+                    continue
+                x = hit(h.get("title"), h.get("hash"), h.get("bytes"), h.get("seeders"),
+                        "RuTracker", h.get("magnetUrl", ""), h.get("date"), h.get("peers"))
+                if x: out.append(x)
         elif ix == "tpb":
             cats = {"Music":"100", "Movies":"200", "TV":"200"}
             rows = json.loads(get("https://apibay.org/q.php?q=%s&cat=%s" %
@@ -1887,7 +1898,7 @@ def torrent_search(query, category="Everything"):
         return out
     results, problems = [], {}
     labels = {"knaben":"Knaben", "tpb":"The Pirate Bay", "nyaa":"Nyaa",
-              "tcsv":"Torrents-CSV", "yts":"YTS"}
+              "tcsv":"Torrents-CSV", "yts":"YTS", "rutracker":"RuTracker"}
     def safe_one(ix):
         try:
             return one(ix), ""
