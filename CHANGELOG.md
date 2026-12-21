@@ -2,6 +2,17 @@
 
 Newest first. Each line says what the update changed for you.
 
+## 2.14 – TIDAL and Deezer playlists
+- **2.14.0**
+  - New: My playlists also shows your playlists from TIDAL and Deezer. Connect them in the Sortovia Helper app (0.1.28) under Music accounts. Deezer only shares playlists set to public.
+  - New: tick whole playlists with Y and choose Get the ticked playlists. Songs you already have are left out. Tick all does the whole list you're looking at.
+  - A playlist opens on all its songs, and the ones you have say In your library. Up to 500 songs can be looked for at once, and more than 10 are looked for in the background.
+  - Search on a playlist song looks at both torrents and YouTube. The torrent that fits is ticked for you, or the YouTube video if there's no torrent.
+  - When only Music is ticked on Search, YouTube downloads are sound only. Your YouTube quality setting is left for videos and tutorials.
+  - Fixed: the list of playlists and the songs in one stopped after the first six and didn't scroll.
+  - Fixed: Y on a playlist, a song or a Discover row jumped to the search box instead of ticking it, and X on a playlist or song went to Downloads.
+  - Fixed: songs downloaded from YouTube stayed on the phone. They now move into your music with the right artist and title, and Kodi adds them to its library.
+
 ## 2.13 – Get the songs in a playlist
 - **2.13.1**
   - Fixed: after Sortovia updated itself while it was open, Search could fail to open and new buttons could be missing until you closed and opened it again. It now waits until the whole update is in.

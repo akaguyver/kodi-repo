@@ -661,7 +661,7 @@ def run_job(job, extra=False):
     if job["state"] == "copying":
         try:
             if job.get("tags"):
-                name = publish(*tag_song(job["file"], job["tags"]))
+                name = publish(tag_song(job["file"], job["tags"]))
             else:
                 name = publish(job["file"], TRAILERS if job.get("trailer") else None)
             drop_job_files(job)  # (only job.json and leftovers by now)
@@ -692,8 +692,8 @@ def run_job(job, extra=False):
 
 
 def tag_song(path, tags):
-    """A playlist song's sound, named "Artist - Title" and tagged: (new path, the Music folder it goes to).
-    The comment says where it came from, so a better copy may replace it."""
+    """A song's sound, named "Artist - Title" and tagged. Auto move takes it from Download/YouTube to the Xbox's
+    music by these tags. The comment says where it came from, so a better copy may replace it."""
     safe = lambda s: re.sub(r'[\\/:*?"<>|]+', "_", (s or "").strip()).strip(". ")[:80]
     artist, title, album = tags.get("artist") or "", tags.get("title") or "", tags.get("album") or ""
     stem, ext = os.path.splitext(path)
@@ -710,8 +710,7 @@ def tag_song(path, tags):
             os.remove(path)
     else:
         os.replace(path, new)  # untagged is still the song
-    folder = os.path.join(SHARE, "Music", *[x for x in (safe(artist.split(",")[0]), safe(album)) if x])
-    return new, folder
+    return new
 
 
 def publish(path, out=None):
