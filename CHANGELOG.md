@@ -2,6 +2,10 @@
 
 Newest first. Each line says what the update changed for you.
 
+## 2.10 – Trailers from your phone
+- **2.10.0**
+  - New: the Trailer button in Discover now has your phone fetch the trailer and plays it from there, so no YouTube add-on is needed. Needs the updated Sortovia Helper app. The phone keeps only the latest trailer.
+
 ## 2.9 – Phone downloads vs your library
 - **2.9.5**
   - Fixed: an auto-pick download handed to BiglyBT was never checked again. If it now makes no progress for your stuck time, it is removed and the next release is tried.

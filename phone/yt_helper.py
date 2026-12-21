@@ -48,6 +48,7 @@ YT_ONLY = os.environ.get("YT_ONLY") == "1"  # the Sortovia Helper app: YouTube o
 CONF = os.environ.get("YT_CONF") or os.path.expanduser("~/.config/xbox-share")
 SHARE = os.environ.get("YT_SHARE", "/storage/emulated/0/Download")
 OUT = os.path.join(SHARE, "YouTube")
+TRAILERS = os.path.join(SHARE, "Trailers")
 TMP = os.environ.get("YT_TMP") or os.path.expanduser("~/.cache/xbox-share/yt")  # half-done files stay out of the share
 COOKIES = os.path.join(CONF, "youtube-cookies.txt")
 JOBS_FILE = os.path.join(CONF, "yt-jobs.json")
@@ -381,6 +382,37 @@ def load_jobs():
             j["state"] = "queued"  # helper was stopped part way: start that one again
 
 
+def trailer(video):
+    """A trailer for the TV: fetched at 720p into Download/Trailers (nothing sorts from there), one kept at a time.
+    Asked again and again until it says done."""
+    if not re.match(r"^[\w-]{11}$", video or ""):
+        return {"error": "that isn't a YouTube video"}
+    url = "https://www.youtube.com/watch?v=" + video
+    with LOCK:
+        job = next((j for j in JOBS if j.get("trailer") and j["url"] == url), None)
+        ready = job and job["state"] == "done" and os.path.exists(os.path.join(TRAILERS, job["file"]))
+        if job and (ready or job["state"] in ("queued", "downloading", "copying")):
+            return _trailer_view(job)
+        JOBS[:] = [j for j in JOBS if not (j.get("trailer") and j["state"] in ("done", "failed", "cancelled"))]
+        for name in os.listdir(TRAILERS) if os.path.isdir(TRAILERS) else []:
+            try:
+                os.remove(os.path.join(TRAILERS, name))
+            except OSError:
+                pass
+        job = {"id": "%d%03d" % (time.time(), len(JOBS) % 1000), "url": url, "title": "Trailer", "state": "downloading",
+               "pct": 0.0, "speed": "", "eta": "", "file": "", "error": "", "quality": "720", "trailer": True,
+               "added": time.strftime("%Y-%m-%d %H:%M")}  # "downloading": it doesn't wait behind the queue
+        JOBS.append(job)
+        save_jobs()
+    threading.Thread(target=run_extra, args=(job,), daemon=True).start()
+    return _trailer_view(job)
+
+
+def _trailer_view(job):
+    return {"state": job["state"], "pct": job["pct"], "error": job["error"],
+            "path": "Trailers/" + job["file"] if job["state"] == "done" else ""}
+
+
 def add_job(url, title="", quality=None):
     with LOCK:
         for j in JOBS:
@@ -609,7 +641,7 @@ def run_job(job, extra=False):
             job["state"], job["eta"], job["speed"] = "copying", "", ""
     if job["state"] == "copying":
         try:
-            name = publish(job["file"])
+            name = publish(job["file"], TRAILERS if job.get("trailer") else None)
             drop_job_files(job)  # (only job.json and leftovers by now)
             with LOCK:
                 job["state"], job["pct"], job["file"] = "done", 100.0, name
@@ -637,16 +669,18 @@ def run_job(job, extra=False):
         save_jobs()
 
 
-def publish(path):
+def publish(path, out=None):
     """Copy a finished download from TMP into Download/YouTube: hidden .part name first
     (Sortovia skips hidden files), then renamed. Returns the final file name."""
+    out = out or OUT
+    os.makedirs(out, exist_ok=True)
     name = os.path.basename(path)
     stem, ext = os.path.splitext(name)
-    final, n = os.path.join(OUT, name), 2
+    final, n = os.path.join(out, name), 2
     while os.path.exists(final):
-        final = os.path.join(OUT, "%s (%d)%s" % (stem, n, ext))
+        final = os.path.join(out, "%s (%d)%s" % (stem, n, ext))
         n += 1
-    part = os.path.join(OUT, "." + os.path.basename(final) + ".part")
+    part = os.path.join(out, "." + os.path.basename(final) + ".part")
     shutil.copyfile(path, part)
     if os.path.getsize(part) != os.path.getsize(path):
         os.remove(part)
@@ -1899,7 +1933,7 @@ class Handler(BaseHTTPRequestHandler):
         if u.path == "/yt/jobs":
             with LOCK:  # 2.1.0: a done one whose file has gone (moved to the Xbox, deleted) says so
                 jobs = [dict(j, gone=True) if j.get("state") == "done" and j.get("file")
-                        and not os.path.exists(j["file"]) else j for j in JOBS]
+                        and not os.path.exists(j["file"]) else j for j in JOBS if not j.get("trailer")]
                 return self._send({"jobs": jobs})
         if u.path == "/yt/meta":
             return self._send(dict(META_STATE, meta=META))
@@ -1970,6 +2004,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send({"ok": bool(job)})
         if u.path == "/yt/move":
             return self._send({"ok": move_job(b.get("id"), b.get("to"))})
+        if u.path == "/yt/trailer":
+            return self._send(trailer(b.get("id")))
         if u.path == "/yt/start_now":
             job = None
             with LOCK:  # 2.4.12: it downloads beside the running one(s); nothing is stopped
