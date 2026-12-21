@@ -3,6 +3,10 @@
 Newest first. Each line says what the update changed for you.
 
 ## 2.9 – Phone downloads vs your library
+- **2.9.5**
+  - Fixed: an auto-pick download handed to BiglyBT was never checked again. If it now makes no progress for your stuck time, it is removed and the next release is tried.
+  - Finished auto-pick rows clear themselves after a day and no longer say "audio language not confirmed". A row stays if the wrong language was found.
+  - Fixed: the move preview said unfinished downloads you already have would go to _Unpacked, then moved nothing. It now says they stay where they are.
 - **2.9.4**
   - Fixed: moving something into one show's folder made that folder your library folder, so later moves and the _Unpacked folder ended up under that show. Your library folder is now kept, and put back if this had happened.
 - **2.9.3**
