@@ -3,6 +3,8 @@
 Newest first. Each line says what the update changed for you.
 
 ## 2.9 – Phone downloads vs your library
+- **2.9.3**
+  - Fixed: when you scanned a folder that is on the library drive (for example a show's own folder), copies already in your library were parked in an _Unpacked folder inside that show's folder. They now go to the _Unpacked folder at the drive's root, like all other leftovers.
 - **2.9.2**
   - When a folder is emptied by moving extras out or bringing a folder in, its leftover pictures, .nfo and note files are first moved to _Unpacked on the drive, like other leftovers, so the folder can be deleted. Videos and documents are never touched.
 - **2.9.1**
