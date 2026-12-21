@@ -3,6 +3,8 @@
 Newest first. Each line says what the update changed for you.
 
 ## 2.9 – Phone downloads vs your library
+- **2.9.4**
+  - Fixed: moving something into one show's folder made that folder your library folder, so later moves and the _Unpacked folder ended up under that show. Your library folder is now kept, and put back if this had happened.
 - **2.9.3**
   - Fixed: when you scanned a folder that is on the library drive (for example a show's own folder), copies already in your library were parked in an _Unpacked folder inside that show's folder. They now go to the _Unpacked folder at the drive's root, like all other leftovers.
 - **2.9.2**
