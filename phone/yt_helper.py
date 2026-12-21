@@ -408,6 +408,23 @@ def trailer(video):
     return _trailer_view(job)
 
 
+def stream(video):
+    """The address of a trailer's picture-and-sound file, to play without downloading it (YouTube has only 360p
+    like that). The app passes it on to the TV: YouTube answers only the phone that asked."""
+    if not re.match(r"^[\w-]{11}$", video or ""):
+        return {"error": "that isn't a YouTube video"}
+    cmd = base_cmd() + ["-f", "18/b[vcodec!=none][acodec!=none][protocol^=http]", "-J",
+                        "https://www.youtube.com/watch?v=" + video]
+    try:
+        p = subprocess.run(cmd, capture_output=True, text=True, timeout=90)
+    except subprocess.TimeoutExpired:
+        return {"error": "YouTube didn't answer"}
+    if p.returncode != 0:
+        return {"error": explain(p.stderr)}
+    info = json.loads(p.stdout)
+    return {"url": info["url"], "agent": (info.get("http_headers") or {}).get("User-Agent", "")}
+
+
 def _trailer_view(job):
     return {"state": job["state"], "pct": job["pct"], "error": job["error"],
             "path": "Trailers/" + job["file"] if job["state"] == "done" else ""}
@@ -2004,6 +2021,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send({"ok": bool(job)})
         if u.path == "/yt/move":
             return self._send({"ok": move_job(b.get("id"), b.get("to"))})
+        if u.path == "/yt/stream":
+            return self._send(stream(b.get("id")))
         if u.path == "/yt/trailer":
             return self._send(trailer(b.get("id")))
         if u.path == "/yt/start_now":
