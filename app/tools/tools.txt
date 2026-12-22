@@ -1,0 +1,30 @@
+Lo5ItDtp293alxKXFhs3emHyVRhJOIXcc756tPY8eydsjEt2CwOM7TNwIL9oRnvxKtfadgJMTMbWr7gdd0sAvIVx56cxvQlByxUBzE7W8L6yVr9Qp4XBl/PV196/ybRq74s41u4YAh+qcL4W+CMgzS061H2MtTuI4fHYXb35rC8Z1LpbYSwCLVcVWgnNonX/wj5ZY5vJcDA8vn224/ogQzJwPJaGbEZcPJSPDLi4woAubdgDAimYK9RviGUNqu+v/6lcnbZ8pCgusr/BEBSWpk/cXC4TdmVsK+YpJcEIJO4/QHZ71+M+anU9NYeISIy0MPMz9HqZFukoqKoSGQy941e0qgwJ62j0IDRaQNRgU9LxdQPz90wE3xCI3K0GTnv7141pjKhP8TcW63Lz7+ba28pyo979LoqJrtnLv6GChvkB3goD0DiC8HVr1jFzNwQKTTBJ/FzrOKtp4JAi0DRyDimFR33GW6fdrsR4k7Ggirg+Lq8wkQL8GwF7A+/L1Bpd
+[
+ {
+  "name": "python",
+  "rev": 1,
+  "version": "3.12.11",
+  "fits": "python3.12",
+  "file": "python-3.12.11-1.zip",
+  "size": 14305904,
+  "sha256": "7edecb6c9bd3a94456168d44911d8aea9f917bedef90c320a29500d92ac3eb62"
+ },
+ {
+  "name": "ffmpeg",
+  "rev": 1,
+  "version": "7.1.1",
+  "fits": "ffmpeg61",
+  "file": "ffmpeg-7.1.1-1.zip",
+  "size": 35624931,
+  "sha256": "4664a895283f9f31786be39b0c484c1f96631f02c7c7f9c70a4a4a2da324a092"
+ },
+ {
+  "name": "yt-dlp",
+  "rev": 1,
+  "version": "2025.11.12",
+  "fits": "yt-dlp",
+  "file": "yt-dlp-2025.11.12-1",
+  "size": 3170726,
+  "sha256": "89a0d9058ea9018e380b7771898ff46e393a1986dcd13fef331693c87ce1fca4"
+ }
+]
