@@ -2,6 +2,13 @@
 
 Newest first. Each line says what the update changed for you.
 
+## 2.25 – Tidy all
+
+- **2.25.0**
+  - New: Library > Tidy the library > Tidy music > Tidy all. Runs Fix music names, Fix artists and soundtracks, Sort music packs, Album folder names and Fill in Remixed by one after another. See each list first, or let it do them all and read the summary. It stops if anything goes wrong.
+  - New: When an album folder loses its full date (2017.10.20 - Harbor becomes 2017 - Harbor), the full date is saved in its songs first. If it can't be saved, the folder keeps its name.
+  - Changed: Tidy the library has two buttons, Tidy video and Tidy music, with everything else under them.
+
 ## 2.24 – Remixed by
 
 - **2.24.0**
