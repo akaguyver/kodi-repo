@@ -2,6 +2,16 @@
 
 Newest first. Each line says what the update changed for you.
 
+## 2.22 – Album folder names
+
+- **2.22.0**
+  - New: Library > Tidy the library > Album folder names. Pick how album folders look: Harbor, 2017 - Harbor, 2017.10.20 - Harbor or Harbor (2017). Sortovia shows every new name, then renames them all to match. Add dates to albums that have none, and new music follows the same format.
+  - New: On a TIDAL artist's page, albums and singles have a tick box. Y ticks an album and A opens it; A or Y ticks a single. Download the ticked gets their songs, without the ones you already have.
+  - New: Sort music packs also takes albums out of folders like Albums, EP and Singles inside an artist, with their pictures.
+  - Fixed: A TIDAL single showed twice on an artist's page, as a single and as a song. Now it's only the song.
+  - Fixed: Updating the music library could sit at 55% for 3 minutes when Kodi was adding other music at the same time. It now says it's waiting, then carries on.
+  - Fixed: When a BiglyBT pack finished, unfinished pieces of files you hadn't selected moved along with it. They're removed first now.
+
 ## 2.21 – Artists and albums in Search
 
 - **2.21.2**
