@@ -2,6 +2,12 @@
 
 Newest first. Each line says what the update changed for you.
 
+## 2.16 – Closest matches, lyrics and Spotify albums
+- **2.16.0** (needs Sortovia Helper 0.1.30)
+  - New: when no torrent or video fits a playlist song, the nearest YouTube video is offered as CLOSEST, with both lengths. It isn't ticked for you. Left unticked, the song goes to Songs not found. Songs saved this way say "closest match" in their comment tag.
+  - New: lyrics for songs from YouTube. Turn it on under Settings > General settings > Music and movie data > Lyrics in songs. It's off to start with, because the artist and title are sent to lrclib.net.
+  - New: Spotify album and song links can be pasted into Search, like playlist links.
+
 ## 2.15 – Any public Spotify playlist, and songs not found
 - **2.15.0** (needs Sortovia Helper 0.1.29)
   - New: playlists made by Spotify itself, such as its charts and mixes for everyone, can be opened. Spotify shows only the first 100 songs of these.

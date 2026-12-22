@@ -691,12 +691,35 @@ def run_job(job, extra=False):
         save_jobs()
 
 
+def plain_name(s):
+    """A title or artist to compare by: no (brackets), " - Remastered" or punctuation."""
+    return re.sub(r"[\W_]+", "", re.sub(r"\s*[(\[].*?[)\]]|\s-\s.*$", "", (s or "").lower()))
+
+
+def song_lyrics(tags):
+    """The words of the song from LRCLIB (free, no key), without timing marks; "" when it isn't surely the same song."""
+    artist, title = (tags.get("artist") or "").split(",")[0].strip(), tags.get("title") or ""
+    url = "https://lrclib.net/api/search?" + urllib.parse.urlencode({"track_name": title, "artist_name": artist})
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"}), timeout=15) as r:
+            rows = json.loads(r.read(4 << 20).decode("utf-8", "replace"))
+        length = int(tags.get("length") or 0)
+        for row in rows if isinstance(rows, list) else []:
+            if row.get("plainLyrics") and plain_name(title) and plain_name(row.get("trackName")) == plain_name(title) \
+                    and plain_name(row.get("artistName")) == plain_name(artist) \
+                    and (not length or not row.get("duration") or abs(row["duration"] - length) <= 10):
+                return re.sub(r"(?m)^(?:\[\d+:\d+(?:\.\d+)?\]\s*)+", "", row["plainLyrics"]).strip()[:20000]
+    except Exception as e:
+        log("song lyrics: %s" % e)
+    return ""
+
+
 def song_details(tags):
     """tags with the album, year, track number and cover filled in from Deezer's open catalogue (no key) where
     the playlist didn't have them. Only from the same song; tags unchanged when there's none."""
     if tags.get("cover") and tags.get("year"):
         return tags
-    plain = lambda s: re.sub(r"[\W_]+", "", re.sub(r"\s*[(\[].*?[)\]]|\s-\s.*$", "", (s or "").lower()))
+    plain = plain_name
 
     def ask(path):
         req = urllib.request.Request("https://api.deezer.com/" + path, headers={"User-Agent": "Mozilla/5.0"})
@@ -757,7 +780,8 @@ def tag_song(path, tags):
     art = ["-i", cover, "-map", "0:a", "-map", "1:v", "-disposition:v:0", "attached_pic"] if cover else ["-map", "0"]
     cmd = ["-c", "copy"]
     for key, value in (("artist", artist), ("title", title), ("album", album), ("date", tags.get("year")),
-                       ("track", tags.get("track")), ("comment", "Sortovia: from YouTube")):
+                       ("track", tags.get("track")), ("lyrics", song_lyrics(tags) if tags.get("lyrics") is True else ""),
+                       ("comment", "Sortovia: from YouTube" + (" (closest match)" if tags.get("closest") else ""))):
         if value:
             cmd += ["-metadata", "%s=%s" % (key, value)]
     out = os.path.join(os.path.dirname(path), "tagged" + ext)
