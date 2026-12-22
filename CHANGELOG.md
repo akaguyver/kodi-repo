@@ -2,6 +2,14 @@
 
 Newest first. Each line says what the update changed for you.
 
+## 2.23 – Artists, Various Artists and soundtracks
+
+- **2.23.0**
+  - New: Library > Tidy the library > Tidy music > Fix artists and soundtracks. Songs listed under a web address go to their real artist, VA and Various become Various Artists, and soundtracks get their own place under Soundtracks. It shows the plan first, and the old tags can be put back.
+  - New: Album folder names can look up missing dates online, all at once or one album at a time. You can still type them.
+  - Changed: Fix music names, Fix artists and soundtracks, Sort music packs and Album folder names are together under Tidy music, in the order to run them.
+  - Changed: New music follows the same rules when it's sorted.
+
 ## 2.22 – Album folder names
 
 - **2.22.0**
