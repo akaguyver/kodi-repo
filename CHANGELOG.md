@@ -2,6 +2,11 @@
 
 Newest first. Each line says what the update changed for you.
 
+## 2.24 – Remixed by
+
+- **2.24.0**
+  - New: Library > Tidy the library > Tidy music > Fill in Remixed by. Finds every song whose title names its remixer, like Harbor (Ann Remix), and puts the name in the song's Remixed by tag. It shows the list first, and Edit tags can undo it. A plain (Remix) or (Radio Edit) is left alone.
+
 ## 2.23 – Artists, Various Artists and soundtracks
 
 - **2.23.1**
