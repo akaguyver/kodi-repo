@@ -4,6 +4,11 @@ Newest first. Each line says what the update changed for you.
 
 ## 2.21 – Artists and albums in Search
 
+- **2.21.1**
+  - Fixed: Library > Tidy the library > Fix music folder names left codes like %20 in the names of the songs themselves. It's now called Fix music names and does folders and songs.
+  - Fixed: Episodes that finished in BiglyBT inside a bigger pack stayed on the phone when BiglyBT saved them to a folder you picked. They move to the Xbox again.
+  - New: Fix music names also lists the .rar, .zip and .7z files in your Music folder that still need unpacking.
+  - Fixed: Sort music packs made an artist called "Ann - Complete" from a folder like "Ann - Complete Discography". It's now just Ann, and songs get clean names when they move. Fix music names puts songs from an "Ann - Complete" folder in with the rest of Ann.
 - **2.21.0**
   - New: With TIDAL downloads on your phone, Search lists matching artists and albums on top. Press A on an artist to see their best-known songs, albums and singles, or on an album to see its songs. Tick all picks every song you don't have yet, and Back returns to the results.
   - New: Songs from TIDAL also show up when no category is ticked, or when Music is ticked with others. Next 100 brings up more of them.
