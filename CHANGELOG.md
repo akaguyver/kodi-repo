@@ -4,6 +4,8 @@ Newest first. Each line says what the update changed for you.
 
 ## 2.23 – Artists, Various Artists and soundtracks
 
+- **2.23.1**
+  - Fixed: Fix artists and soundtracks moved an artist's own remix albums to Various Artists when their tags said so. An album with the same artist on every song now stays with that artist, whoever remixed it.
 - **2.23.0**
   - New: Library > Tidy the library > Tidy music > Fix artists and soundtracks. Songs listed under a web address go to their real artist, VA and Various become Various Artists, and soundtracks get their own place under Soundtracks. It shows the plan first, and the old tags can be put back.
   - New: Album folder names can look up missing dates online, all at once or one album at a time. You can still type them.
