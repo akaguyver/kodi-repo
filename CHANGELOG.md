@@ -2,6 +2,13 @@
 
 Newest first. Each line says what the update changed for you.
 
+## 2.26 – Year in front, and phone tags for FLAC
+
+- **2.26.0**
+  - New: Get tags from the phone now writes key, tempo, energy and genre into FLAC and M4A files too, not only MP3s. Undo the last tag edit puts the old ones back.
+  - Changed: New albums are saved with the year in front (2017 - Harbor) unless you chose another way under Album folder names. If the songs have no date, it's looked up online.
+  - Fixed: Songs of one new album with different years could be split into several folders.
+
 ## 2.25 – Tidy all
 
 - **2.25.0**
