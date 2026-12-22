@@ -3,6 +3,9 @@
 Newest first. Each line says what the update changed for you.
 
 ## 2.20 – Music packs sorted into albums
+- **2.20.1**
+  - New: Settings > Music downloads holds the song quality, lyrics and music packs. YouTube keeps only its video quality. Look has moved into General settings.
+  - Fixed: Downloads called every song YouTube, wherever it came from.
 - **2.20.0**
   - New: Library > Tidy the library > Sort music packs. Discographies and megapacks in your Music folder are taken apart: each album goes to its artist, and songs without an album to the artist's Singles. You see the whole plan before anything moves. Second copies go to _Replaced, a pack's pictures and notes to _Unpacked, and the empty folders are removed.
 
