@@ -2101,6 +2101,163 @@ def save_to_music(rel, size, stream):
     return {"copied": 1}
 
 
+# ---------- MP3 copies of the Xbox's music, on the SD card ----------
+MP3_LOCK = threading.Lock()
+MP3_LIST = ".sortovia-mp3.json"  # {song on the Xbox: {"sig": its size and time, "file": its copy here}}
+
+
+def mp3_card():
+    """The SD card's top folder, or ""."""
+    return next((path for name, path in phone_roots() if name.startswith("SDcard")), "")
+
+
+def _mp3_home():
+    card = mp3_card()
+    if not card:
+        raise OSError("the phone has no SD card in it")
+    home = os.path.join(card, "Music", "Sortovia MP3")
+    os.makedirs(home, exist_ok=True)
+    return home
+
+
+def _mp3_read(home):
+    try:
+        with open(os.path.join(home, MP3_LIST), encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def _mp3_save(home, name, text):
+    path = os.path.join(home, name)
+    with open(path + ".part", "w", encoding="utf-8") as f:
+        f.write(text)
+    os.replace(path + ".part", path)
+
+
+def _mp3_try(work):
+    try:
+        with MP3_LOCK:
+            return work(_mp3_home())
+    except (OSError, ValueError, subprocess.SubprocessError) as e:
+        log("mp3 copies: %s" % e)
+        return {"error": str(e)}
+
+
+def mp3_have():
+    """{"songs": {song: sig} of the copies still here, "free": bytes left on the card}."""
+    def work(home):
+        songs = dict((k, v["sig"]) for k, v in _mp3_read(home).items() if os.path.isfile(os.path.join(home, v["file"])))
+        return {"songs": songs, "free": shutil.disk_usage(home).free}
+    return _mp3_try(work)
+
+
+def mp3_part(song, at, size, stream):
+    """One piece of a song, in order. The app passes on at most 1 MB at a time."""
+    def work(home):
+        if not _inside(home, song):
+            raise ValueError("not a path inside the music folder")
+        path = os.path.join(home, ".incoming")
+        have = os.path.getsize(path) if at and os.path.exists(path) else 0
+        if at != have:
+            raise ValueError("a piece went missing")
+        with open(path, "ab" if at else "wb") as f:
+            f.write(stream.read(size))
+        return {"have": os.path.getsize(path)}
+    return _mp3_try(work)
+
+
+def mp3_convert(src, out, tags, rate):
+    """src as an MP3 with its tags and cover. Key, tempo and energy go where DJ programs look for them."""
+    with open(src, "rb") as f:
+        ogg = f.read(4) == b"OggS"  # Opus and Ogg keep their tags with the sound
+    cmd = [ffmpeg() or "ffmpeg", "-y", "-loglevel", "error", "-i", src, "-map", "0:a:0", "-map", "0:v?", "-c:v", "copy",
+           "-c:a", "libmp3lame", "-b:a", "%dk" % rate, "-id3v2_version", "3", "-map_metadata", "0:s:a:0" if ogg else "0"]
+    for frame, field, old in (("TKEY", "key", ("INITIALKEY", "KEY")), ("TBPM", "bpm", ("BPM", "TEMPO")),
+                              ("EnergyLevel", "energy", ("ENERGYLEVEL", "ENERGY"))):
+        if tags.get(field):
+            for name in old:
+                cmd += ["-metadata", name + "="]
+            cmd += ["-metadata", "%s=%s" % (frame, tags[field])]
+    r = subprocess.run(cmd + ["-f", "mp3", out], capture_output=True, timeout=600)
+    if r.returncode or not os.path.exists(out) or not os.path.getsize(out):
+        raise OSError("couldn't convert it: %s" % r.stderr.decode("utf-8", "replace").strip()[-200:])
+
+
+def mp3_make(b):
+    """The song just sent, as an MP3 in its place. An MP3 is kept as it is."""
+    def work(home):
+        song, sent, out = b.get("song"), os.path.join(home, ".incoming"), os.path.join(home, ".making")
+        if not _inside(home, song):
+            raise ValueError("not a path inside the music folder")
+        if not os.path.exists(sent) or os.path.getsize(sent) != b.get("size"):
+            raise ValueError("the song didn't arrive whole")
+        saved = _mp3_read(home)
+        stem, ext = os.path.splitext(song)
+        rel = stem + ".mp3"
+        if any(v["file"].lower() == rel.lower() and k != song for k, v in saved.items()):
+            rel = "%s (%s).mp3" % (stem, ext[1:].lower())
+        try:
+            if ext.lower() == ".mp3":
+                os.replace(sent, out)
+            else:
+                mp3_convert(sent, out, b.get("tags") or {}, int(b.get("rate") or 320))
+            dst = os.path.join(home, rel)
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
+            os.replace(out, dst)
+        finally:
+            for path in (sent, out):
+                if os.path.exists(path):
+                    os.remove(path)
+        saved[song] = {"sig": b.get("sig") or "", "file": rel}
+        _mp3_save(home, MP3_LIST, json.dumps(saved))
+        return {"made": rel}
+    return _mp3_try(work)
+
+
+def mp3_remove(songs):
+    """Take out copies of songs that left the library. Only files made here, never others in the folder."""
+    def work(home):
+        saved, n = _mp3_read(home), 0
+        for song in songs:
+            path = _inside(home, (saved.pop(song, None) or {}).get("file"))
+            if path and os.path.isfile(path):
+                os.remove(path)
+                n += 1
+                try:
+                    os.removedirs(os.path.dirname(path))  # stops at the first folder with something in it
+                except OSError:
+                    pass
+        _mp3_save(home, MP3_LIST, json.dumps(saved))
+        return {"removed": n}
+    return _mp3_try(work)
+
+
+def mp3_playlists(lists):
+    """{name: [[song, "Artist - Title"]]} as M3U8 files next to the copies. One deleted in Kodi goes here too; others are left alone."""
+    def work(home):
+        saved, folder, missing = _mp3_read(home), os.path.join(home, "Playlists"), 0
+        os.makedirs(folder, exist_ok=True)
+        try:
+            with open(os.path.join(home, ".sortovia-playlists.json"), encoding="utf-8") as f:
+                before = json.load(f)
+        except (OSError, ValueError):
+            before = []
+        names = []
+        for name, songs in lists.items():
+            here = [(s, label) for s, label in songs if s in saved]
+            rows = [x for s, label in here for x in ("#EXTINF:-1," + " ".join(label.split()), "../" + saved[s]["file"])]
+            missing += len(songs) - len(here)
+            names.append((re.sub(r'[\\/:*?"<>|]+', "_", name).strip(". ") or "Playlist") + ".m3u8")
+            _mp3_save(folder, names[-1], "\n".join(["#EXTM3U"] + rows) + "\n")
+        for gone in set(before) - set(names):
+            if os.path.isfile(os.path.join(folder, gone)):
+                os.remove(os.path.join(folder, gone))
+        _mp3_save(home, ".sortovia-playlists.json", json.dumps(names))
+        return {"saved": len(names), "missing": missing}
+    return _mp3_try(work)
+
+
 # ---------- torrent search (same public indexes/categories as Sortovia's Search page) ----------
 def torrent_search(query, category="Everything"):
     """Search built-in public indexes concurrently; preserve partial results when a source is offline."""
@@ -2337,8 +2494,11 @@ class Handler(BaseHTTPRequestHandler):
         u = urlparse(self.path)
         if self._yt_only(u.path):
             return
+        if u.path == "/yt/mp3/part":
+            q = parse_qs(u.query)
+            return self._send(mp3_part(q.get("to", [""])[0], int(q.get("at", ["0"])[0]), int(self.headers.get("Content-Length") or 0), self.rfile))
         if u.path == "/phone/music/file":
-            rel = parse_qs(u.query).get("to", [""])[0]
+            rel =parse_qs(u.query).get("to", [""])[0]
             return self._send(save_to_music(rel, int(self.headers.get("Content-Length") or 0), self.rfile))
         self._send({"error": "not found"}, 404)
 
@@ -2349,6 +2509,10 @@ class Handler(BaseHTTPRequestHandler):
         if self._yt_only(u.path):
             return
         b = self._body()
+        if u.path.startswith("/yt/mp3/"):
+            work = {"have": lambda: mp3_have(), "make": lambda: mp3_make(b), "remove": lambda: mp3_remove(b.get("songs") or []),
+                    "playlists": lambda: mp3_playlists(b.get("lists") or {})}.get(u.path[8:])
+            return self._send(work() if work else {"error": "not found"}, 200 if work else 404)
         if u.path == "/yt/add":
             url = (b.get("url") or "").strip()
             if not re.match(r"https?://", url):

@@ -2,6 +2,12 @@
 
 Newest first. Each line says what the update changed for you.
 
+## 2.27 – MP3 copies on your phone
+
+- **2.27.0**
+  - New: DJ and playlists > MP3 copies on the phone. Puts your whole Music folder on the phone's SD card as MP3s (320 kbps), in Music/Sortovia MP3, with their tags, covers and your playlists. Your own files aren't changed.
+  - It runs in the background, picks up where it stopped, and adds new or changed songs later by itself. Needs the Sortovia Helper app on the phone.
+
 ## 2.26 – Year in front, and phone tags for FLAC
 
 - **2.26.0**
