@@ -2,7 +2,14 @@
 
 Newest first. Each line says what the update changed for you.
 
+## 2.20 – Music packs sorted into albums
+- **2.20.0**
+  - New: Library > Tidy the library > Sort music packs. Discographies and megapacks in your Music folder are taken apart: each album goes to its artist, and songs without an album to the artist's Singles. You see the whole plan before anything moves. Second copies go to _Replaced, a pack's pictures and notes to _Unpacked, and the empty folders are removed.
+
 ## 2.19 – Your playlists in Kodi
+- **2.19.1**
+  - Fixed: new songs moved to the Xbox but didn't show up in Kodi's music library when the Music folder wasn't one of Kodi's own music sources. Songs missed before are added too.
+  - Fixed: Fix music folder names left the old, empty folders behind on the Xbox. Run it again to remove the ones left before.
 - **2.19.0** (MP3 for songs needs Sortovia Helper 0.1.34)
   - New: when you get songs from a playlist, Sortovia makes a Kodi playlist of it (Music > Playlists), in the same order. Songs join it by themselves as they reach your music library.
   - New: a song that is in your library already, or on its way, isn't downloaded again. Every playlist it's on uses the same file.
