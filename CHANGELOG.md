@@ -2,6 +2,13 @@
 
 Newest first. Each line says what the update changed for you.
 
+## 2.15 – Any public Spotify playlist, and songs not found
+- **2.15.0** (needs Sortovia Helper 0.1.29)
+  - New: playlists made by Spotify itself, such as its charts and mixes for everyone, can be opened. Spotify shows only the first 100 songs of these.
+  - New: paste a Spotify, TIDAL or Deezer playlist link into Search (or Paste a link) to see its songs. Public Spotify links work without signing in.
+  - New: My playlists > Songs not found keeps the songs that couldn't be got and says why for each. Tick them and choose Try the ticked again. Songs leave the list once you have them.
+  - Songs from YouTube now get their cover art, year and track number, and the album when the playlist didn't say. What's missing is looked up in Deezer's public catalogue, which is sent the artist and title.
+
 ## 2.14 – TIDAL and Deezer playlists
 - **2.14.0**
   - New: My playlists also shows your playlists from TIDAL and Deezer. Connect them in the Sortovia Helper app (0.1.28) under Music accounts. Deezer only shares playlists set to public.

@@ -691,20 +691,81 @@ def run_job(job, extra=False):
         save_jobs()
 
 
+def song_details(tags):
+    """tags with the album, year, track number and cover filled in from Deezer's open catalogue (no key) where
+    the playlist didn't have them. Only from the same song; tags unchanged when there's none."""
+    if tags.get("cover") and tags.get("year"):
+        return tags
+    plain = lambda s: re.sub(r"[\W_]+", "", re.sub(r"\s*[(\[].*?[)\]]|\s-\s.*$", "", (s or "").lower()))
+
+    def ask(path):
+        req = urllib.request.Request("https://api.deezer.com/" + path, headers={"User-Agent": "Mozilla/5.0"})
+        with urllib.request.urlopen(req, timeout=10) as r:
+            return json.loads(r.read(2 << 20).decode("utf-8", "replace"))
+    try:
+        isrc, length = str(tags.get("isrc") or ""), int(tags.get("length") or 0)
+        found = ask("track/isrc:" + isrc) if re.match(r"[A-Z0-9]{12}$", isrc) else {}
+        if not found.get("id"):
+            artist = (tags.get("artist") or "").split(",")[0].strip()
+            words = 'artist:"%s" track:"%s"' % tuple(x.replace('"', "") for x in (
+                artist, re.sub(r"\s*[(\[].*?[)\]]", "", tags.get("title") or "")))
+            for t in ask("search?limit=10&q=" + urllib.parse.quote(words)).get("data") or []:
+                if plain(t.get("title")) == plain(tags.get("title")) and plain((t.get("artist") or {}).get("name")) == plain(artist) \
+                        and (not length or abs((t.get("duration") or 0) - length) <= 10):
+                    found = ask("track/%d" % t["id"])
+                    break
+        album = found.get("album") or {}
+        if not album.get("title") or tags.get("album") and plain(tags["album"]) != plain(album["title"]):
+            return tags
+        return dict({"album": album["title"], "year": (found.get("release_date") or "")[:4], "track": found.get("track_position"),
+                     "cover": album.get("cover_xl")}, **dict((k, v) for k, v in tags.items() if v))
+    except Exception as e:
+        log("song details: %s" % e)
+        return tags
+
+
+def fetch_cover(url, folder):
+    """The album's picture as a file, or None."""
+    if not re.match(r"https://", url or ""):
+        return None
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"}), timeout=15) as r:
+            data = r.read((5 << 20) + 1)
+        kind = ".jpg" if data[:3] == b"\xff\xd8\xff" else ".png" if data[:4] == b"\x89PNG" else ""
+        if not kind or len(data) > 5 << 20:
+            return None
+        path = os.path.join(folder, "cover" + kind)
+        with open(path, "wb") as f:
+            f.write(data)
+        return path
+    except Exception as e:
+        log("song cover: %s" % e)
+        return None
+
+
 def tag_song(path, tags):
     """A song's sound, named "Artist - Title" and tagged. Auto move takes it from Download/YouTube to the Xbox's
     music by these tags. The comment says where it came from, so a better copy may replace it."""
     safe = lambda s: re.sub(r'[\\/:*?"<>|]+', "_", (s or "").strip()).strip(". ")[:80]
+    tags = song_details(tags)
     artist, title, album = tags.get("artist") or "", tags.get("title") or "", tags.get("album") or ""
     stem, ext = os.path.splitext(path)
     name = " - ".join(x for x in (safe(artist.split(",")[0]), safe(title)) if x) or os.path.basename(stem)
     new = os.path.join(os.path.dirname(path), name + ext)
-    cmd = [ffmpeg() or "ffmpeg", "-y", "-loglevel", "error", "-i", path, "-map", "0", "-c", "copy"]
-    for key, value in (("artist", artist), ("title", title), ("album", album), ("comment", "Sortovia: from YouTube")):
+    cover = fetch_cover(tags.get("cover"), os.path.dirname(path)) if ext.lower() == ".m4a" else None
+    start = [ffmpeg() or "ffmpeg", "-y", "-loglevel", "error", "-i", path]
+    art = ["-i", cover, "-map", "0:a", "-map", "1:v", "-disposition:v:0", "attached_pic"] if cover else ["-map", "0"]
+    cmd = ["-c", "copy"]
+    for key, value in (("artist", artist), ("title", title), ("album", album), ("date", tags.get("year")),
+                       ("track", tags.get("track")), ("comment", "Sortovia: from YouTube")):
         if value:
             cmd += ["-metadata", "%s=%s" % (key, value)]
     out = os.path.join(os.path.dirname(path), "tagged" + ext)
-    if subprocess.run(cmd + [out], capture_output=True, timeout=300).returncode == 0:
+    run = lambda maps: subprocess.run(start + maps + cmd + [out], capture_output=True, timeout=300).returncode == 0
+    done = run(art) or bool(cover) and run(["-map", "0"])
+    if cover:
+        os.remove(cover)
+    if done:
         os.replace(out, new)
         if new != path and os.path.exists(path):
             os.remove(path)
