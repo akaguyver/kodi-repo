@@ -296,6 +296,74 @@ def api_search(q, order):
         resp.close()
 
 
+MUSIC_SONGS = "EgWKAQIIAWoKEAkQBRAKEAMQBA%3D%3D"  # YouTube Music's own "Songs" filter
+
+
+def _music_rows(o, out):
+    if isinstance(o, dict):
+        if "musicResponsiveListItemRenderer" in o:
+            out.append(o["musicResponsiveListItemRenderer"])
+        for v in o.values():
+            _music_rows(v, out)
+    elif isinstance(o, list):
+        for v in o:
+            _music_rows(v, out)
+    return out
+
+
+def parse_music_results(data):
+    """Songs as search() gives videos. The channel is "Artist - Topic", YouTube's own name for these uploads:
+    the add-on prefers those and takes the artist from them."""
+    out = []
+    for row in _music_rows(data, []):
+        vid = (row.get("playlistItemData") or {}).get("videoId")
+        cols = [_text((c.get("musicResponsiveListItemFlexColumnRenderer") or {}).get("text"))
+                for c in row.get("flexColumns") or []]
+        if not vid or len(cols) < 2:  # greyed out: not playable
+            continue
+        bits = [b.strip() for b in cols[1].split(" \u2022 ")]
+        secs = _seconds(bits[-1]) if len(bits) > 1 and ":" in bits[-1] else 0
+        out.append({"id": vid, "url": "https://www.youtube.com/watch?v=%s" % vid, "title": cols[0] or vid,
+                    "channel": bits[0] + " - Topic" if bits[0] else "", "album": bits[1] if len(bits) > 2 else "",
+                    "duration": secs, "source": "music"})
+    return out
+
+
+def music_search(q):
+    from urllib.request import Request, urlopen
+    body = {"context": {"client": {"clientName": "WEB_REMIX", "clientVersion": "1.20250101.01.00", "hl": "en",
+                                   "gl": "US"}}, "query": q, "params": MUSIC_SONGS}
+    req = Request("https://music.youtube.com/youtubei/v1/search?prettyPrint=false", data=json.dumps(body).encode(),
+                  headers={"Content-Type": "application/json", "User-Agent": "Mozilla/5.0",
+                           "Origin": "https://music.youtube.com"})
+    resp = urlopen(req, timeout=60)
+    try:
+        return parse_music_results(json.loads(resp.read().decode("utf-8")))
+    finally:
+        resp.close()
+
+
+def search_songs(q, n, order="best"):
+    """A music search: YouTube Music's songs, then YouTube's videos for what it doesn't have."""
+    if re.match(r"https?://", q):
+        return search(q, n, order)
+    songs = []
+    try:
+        songs = music_search(q)[:max(n, 20)]
+    except Exception as e:
+        log("YouTube Music search failed (%s), using YouTube" % e)
+    if not songs or n > 20:
+        videos = search(q, n, order)
+    else:
+        try:
+            videos = api_search(q, order)[:n]
+        except Exception as e:  # the songs are enough; no slow second try
+            log("YouTube search failed (%s), showing YouTube Music only" % e)
+            videos = []
+    seen = {s["id"] for s in songs}
+    return songs + [v for v in videos if v["id"] not in seen]
+
+
 def sort_results(res, order):
     big = float("inf")
     if order == "newest":
@@ -2059,8 +2127,9 @@ class Handler(BaseHTTPRequestHandler):
         if u.path == "/yt/search":
             cookies_status()
             try:
-                return self._send({"results": search(q.get("q", [""])[0], min(int(q.get("n", ["15"])[0]), 40),
-                                                     q.get("order", ["best"])[0]), "orders": ORDERS})
+                find = search_songs if q.get("where", [""])[0] == "songs" else search
+                return self._send({"results": find(q.get("q", [""])[0], min(int(q.get("n", ["15"])[0]), 40),
+                                                   q.get("order", ["best"])[0]), "orders": ORDERS})
             except Exception as e:
                 return self._send({"error": str(e)}, 502)
         if u.path == "/yt/torrents":

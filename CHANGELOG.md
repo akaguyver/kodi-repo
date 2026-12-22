@@ -2,6 +2,12 @@
 
 Newest first. Each line says what the update changed for you.
 
+## 2.17 – Music searches use YouTube Music
+- **2.17.0** (needs Sortovia Helper 0.1.31)
+  - New: when you search for music only, songs from YouTube Music come first, marked YT MUSIC, with the artist and album shown. Ordinary YouTube videos follow.
+  - New: playlist songs are looked up on YouTube Music first too, so more of them should match the real song instead of a video of it.
+  - If YouTube Music can't be reached, YouTube is searched as before.
+
 ## 2.16 – Closest matches, lyrics and Spotify albums
 - **2.16.0** (needs Sortovia Helper 0.1.30)
   - New: when no torrent or video fits a playlist song, the nearest YouTube video is offered as CLOSEST, with both lengths. It isn't ticked for you. Left unticked, the song goes to Songs not found. Songs saved this way say "closest match" in their comment tag.
