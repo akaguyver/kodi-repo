@@ -2,6 +2,19 @@
 
 Newest first. Each line says what the update changed for you.
 
+## 2.28 – Listen first, and tidy in the background
+
+- **2.28.0** (update the Sortovia Helper app's Python part too)
+  - New: A small Play button on songs in the search results, and one before Download, so you can hear a song first.
+  - New: Similar artists on the Search page, for the artist you searched for or type in.
+  - New: Pick how many download at a time from TIDAL, YouTube Music and YouTube: Downloads > Limits, or Settings > Music downloads.
+  - New: The tidy tools run in the background. When one needs an answer, pick it again to see its question.
+  - New: My playlists shows which ones are downloaded with nothing new since.
+  - Changed: Torrents with 5 seeders or fewer are checked before they stay in BiglyBT. Ones nobody shares are taken off, and you're told.
+  - Changed: Lists of songs to fix are grouped by album, with what changes in green.
+  - Fixed: A search after Discover showed nothing until My playlists was opened.
+  - Fixed: Albums with guest artists could end up under Various Artists. Run Fix artists and soundtracks for ones you already have.
+
 ## 2.27 – MP3 copies on your phone
 
 - **2.27.0**

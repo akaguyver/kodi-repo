@@ -49,6 +49,9 @@ CONF = os.environ.get("YT_CONF") or os.path.expanduser("~/.config/xbox-share")
 SHARE = os.environ.get("YT_SHARE", "/storage/emulated/0/Download")
 OUT = os.path.join(SHARE, "YouTube")
 TRAILERS = os.path.join(SHARE, "Trailers")
+PREVIEWS = os.path.join(SHARE, "Previews")  # songs listened to first: nothing sorts from there
+PREVIEW_KEEP = 5
+PREVIEW_RE = re.compile(r"^https://(?:(?:www\.|music\.|m\.)?youtube\.com/watch\?(?:[^#]*&)?v=|youtu\.be/)([\w-]{11})(?![\w-])")
 TMP = os.environ.get("YT_TMP") or os.path.expanduser("~/.cache/xbox-share/yt")  # half-done files stay out of the share
 COOKIES = os.path.join(CONF, "youtube-cookies.txt")
 JOBS_FILE = os.path.join(CONF, "yt-jobs.json")
@@ -96,6 +99,15 @@ def from_there(url):
     return bool(SONGS_FROM and SONGS_FROM.URL_RE.match(url or ""))
 
 
+AT_ONCE = {"direct": 3, "song": 3, "quality": 2}  # how many download at a time from each place, unless picked otherwise
+AT_ONCE_MOST = 6
+
+
+def place_of(job):
+    """Which place's limit a download counts for (the keys of quality_groups)."""
+    return "direct" if from_there(job["url"]) else "song" if job.get("tags") else "quality"
+
+
 def quality_args(key):
     return (QUALITIES.get(key) or SONG_QUALITIES.get(key) or QUALITIES[DEFAULT_QUALITY])[1]
 
@@ -110,7 +122,7 @@ def quality_groups(s):
                 "qualities": [[k, v[0]] for k, v in SONG_QUALITIES.items()]})
     out.append({"key": "quality", "name": "YouTube videos", "now": s["quality"],
                 "qualities": [[k, v[0]] for k, v in QUALITIES.items()]})
-    return out
+    return [dict(g, at_once=s["at_once"][g["key"]], most=AT_ONCE_MOST) for g in out]
 
 
 def settings():
@@ -125,6 +137,8 @@ def settings():
         s["song"] = DEFAULT_SONG
     if SONGS_FROM and s.get("direct") not in SONGS_FROM.QUALITIES:
         s["direct"] = SONGS_FROM.DEFAULT
+    picked = s.get("at_once") if isinstance(s.get("at_once"), dict) else {}
+    s["at_once"] = dict((k, picked[k] if picked.get(k) in range(1, AT_ONCE_MOST + 1) else n) for k, n in AT_ONCE.items())
     return s
 
 
@@ -560,6 +574,7 @@ def load_jobs():
             JOBS.extend(json.load(f))
     except (OSError, ValueError):
         return
+    drop_previews()
     for j in JOBS:
         if j["state"] in ("downloading", "copying"):
             j["state"] = "queued"  # helper was stopped part way: start that one again
@@ -591,6 +606,85 @@ def trailer(video):
     return _trailer_view(job)
 
 
+def preview(url, title=""):
+    """A song's sound to listen to first (Download/Previews). Asked again and again until it says done."""
+    m = PREVIEW_RE.match(url or "")
+    if m:
+        url = "https://www.youtube.com/watch?v=" + m.group(1)
+    elif not from_there(url):
+        return {"error": "that isn't a song that can be played first"}
+    with LOCK:
+        job = next((j for j in JOBS if j.get("preview") and j["url"] == url), None)
+        if job:
+            if job["state"] in ("downloading", "copying") or (
+                    job["state"] == "done" and os.path.exists(os.path.join(PREVIEWS, job["file"]))):
+                return _preview_view(job)
+            JOBS.remove(job)
+            if job["state"] == "failed":  # said once; the next press tries afresh
+                save_jobs()
+                return _preview_view(job)
+        job = new_preview(url, title)
+    threading.Thread(target=run_extra, args=(job,), daemon=True).start()
+    return _preview_view(job)
+
+
+def new_preview(url, title):
+    quality = "preview"  # YouTube's is set in job_cmd
+    if from_there(url):
+        quality = "saver" if "saver" in SONGS_FROM.QUALITIES else list(SONGS_FROM.QUALITIES)[-1]
+    job = {"id": "%d%03dp" % (time.time(), len(JOBS) % 1000), "url": url, "title": title or "Preview",
+           "state": "downloading", "pct": 0.0, "speed": "", "eta": "", "file": "", "error": "",
+           "quality": quality, "preview": True, "added": time.strftime("%Y-%m-%d %H:%M")}
+    JOBS.append(job)
+    save_jobs()
+    return job
+
+
+def _preview_view(job):
+    return {"state": job["state"], "pct": job["pct"], "error": job["error"],
+            "path": "Previews/" + job["file"] if job["state"] == "done" else ""}
+
+
+def prune_previews(newest):
+    """Only the newest few stay, with a .nomedia so the phone's music apps don't list them."""
+    try:
+        open(os.path.join(PREVIEWS, ".nomedia"), "a").close()
+        names = [n for n in os.listdir(PREVIEWS) if not n.startswith(".")]
+        names.sort(key=lambda n: (n == newest, os.path.getmtime(os.path.join(PREVIEWS, n))), reverse=True)
+        for name in names[PREVIEW_KEEP:]:
+            os.remove(os.path.join(PREVIEWS, name))
+    except OSError as e:
+        log("previews: %s" % e)
+
+
+def job_key(job):
+    """The job's own folder in TMP; a preview never shares a download's."""
+    return video_key(job["url"]) + ("-preview" if job.get("preview") else "")
+
+
+def drop_previews():
+    for j in [j for j in JOBS if j.get("preview")]:  # after a restart nobody is waiting for it
+        drop_job_files(j)
+        JOBS.remove(j)
+
+
+def preview_cmd(job):
+    """The sound only, about 130 kbps; a very long one would use too much data."""
+    return base_cmd() + [
+        "--no-playlist", "--newline", "--quiet", "--progress", "--no-simulate", "--no-mtime",
+        "-f", "140/bestaudio[ext=m4a]/bestaudio", "--max-filesize", "30M", "--socket-timeout", "30",
+        "-P", job_dir(job), "-o", "%(id)s.%(ext)s", "--print", "after_move:KSFILE %(filepath)s", job["url"]]
+
+
+def preview_failed(job, err):
+    """No queueing again and no other place: press Play again."""
+    job["state"] = "failed"
+    job["error"] = (re.sub(r"^ERROR: ", "", err.strip()[-200:]) if from_there(job["url"]) else
+                    explain(err) if err.strip() else "it's too long to listen to first")
+    drop_job_files(job)
+    log("preview failed: %s - %s" % (job["url"], job["error"]))
+
+
 def stream(video):
     """The address of a trailer's picture-and-sound file, to play without downloading it (YouTube has only 360p
     like that). The app passes it on to the TV: YouTube answers only the phone that asked."""
@@ -616,7 +710,7 @@ def _trailer_view(job):
 def add_job(url, title="", quality=None, tags=None):
     with LOCK:
         for j in JOBS:
-            if j["url"] == url and j["state"] in ("queued", "downloading", "paused"):
+            if j["url"] == url and j["state"] in ("queued", "downloading", "paused") and not j.get("preview"):
                 return j
         chosen = settings()
         if from_there(url):
@@ -668,7 +762,7 @@ def video_key(url):
 
 
 def job_dir(job):
-    return os.path.join(TMP, video_key(job["url"]))
+    return os.path.join(TMP, job_key(job))
 
 
 def drop_job_files(job):
@@ -707,7 +801,7 @@ def leftovers():
     if not os.path.isdir(TMP):
         return []
     with LOCK:
-        busy = {video_key(j["url"]) for j in JOBS if j["state"] in ("queued", "downloading", "paused", "copying")}
+        busy = {job_key(j) for j in JOBS if j["state"] in ("queued", "downloading", "paused", "copying")}
     out, loose = [], {}
     for n in sorted(os.listdir(TMP)):
         p = os.path.join(TMP, n)
@@ -769,6 +863,8 @@ def job_cmd(job):
         return [python, os.path.abspath(SONGS_FROM.__file__), "get", job["url"], job.get("quality") or "", job_dir(job),
                 ffmpeg() or "ffmpeg"]
     url = job["url"]
+    if job.get("preview"):
+        return preview_cmd(job)
     if job.get("quality") == "song_premium":  # only YouTube Music's own address has the Premium sound
         url = url.replace("https://www.youtube.com/", "https://music.youtube.com/")
     return base_cmd() + [
@@ -862,7 +958,10 @@ def run_job(job, extra=False):
             job["state"], job["eta"], job["speed"] = "copying", "", ""
     if job["state"] == "copying":
         try:
-            if job.get("tags"):
+            if job.get("preview"):
+                name = publish(job["file"], PREVIEWS)
+                prune_previews(name)
+            elif job.get("tags"):
                 name = publish(tag_song(job["file"], job["tags"], SONGS_FROM.NAME if from_there(job["url"]) else "YouTube"))
             else:
                 name = publish(job["file"], TRAILERS if job.get("trailer") else None)
@@ -881,7 +980,9 @@ def run_job(job, extra=False):
             pass
         else:
             err = "".join(err_lines)
-            if TRANSIENT_RE.search(err) and job.get("tries", 0) < 3:
+            if job.get("preview"):
+                preview_failed(job, err)
+            elif TRANSIENT_RE.search(err) and job.get("tries", 0) < 3:
                 # a dropped connection: try again by itself (the part already downloaded is kept)
                 job["tries"] = job.get("tries", 0) + 1
                 job["state"], job["error"] = "queued", ""
@@ -974,6 +1075,8 @@ def song_details(tags):
         album = found.get("album") or {}
         if not album.get("title") or tags.get("album") and plain(tags["album"]) != plain(album["title"]):
             return tags
+        if "," in (tags.get("artist") or "") and album.get("id"):  # with guests: it may be on someone else's album
+            tags = dict({"albumartist": (ask("album/%d" % album["id"]).get("artist") or {}).get("name")}, **tags)
         return dict({"album": album["title"], "year": (found.get("release_date") or "")[:4], "track": found.get("track_position"),
                      "cover": album.get("cover_xl")}, **dict((k, v) for k, v in tags.items() if v))
     except Exception as e:
@@ -1000,6 +1103,13 @@ def fetch_cover(url, folder):
         return None
 
 
+def album_artist(tags):
+    """Whose album the song is on: Kodi lists an album whose songs don't say, and have guests, under Various Artists."""
+    if not tags.get("album"):
+        return ""
+    return tags.get("albumartist") or re.split(r"\s*(?:[/;,]|\s(?:feat\.?|ft\.?|featuring)\s)\s*", tags.get("artist") or "", flags=re.I)[0].strip()
+
+
 def tag_song(path, tags, source="YouTube"):
     """A song's sound, named "Artist - Title" and tagged. Auto move takes it from Download/YouTube to the Xbox's
     music by these tags. The comment says where it came from, so a better copy may replace it."""
@@ -1013,7 +1123,7 @@ def tag_song(path, tags, source="YouTube"):
     start = [ffmpeg() or "ffmpeg", "-y", "-loglevel", "error", "-i", path]
     art = ["-i", cover, "-map", "0:a", "-map", "1:v", "-disposition:v:0", "attached_pic"] if cover else ["-map", "0"]
     cmd = ["-c", "copy"]
-    for key, value in (("artist", artist), ("title", title), ("album", album), ("date", tags.get("year")),
+    for key, value in (("artist", artist), ("title", title), ("album", album), ("album_artist", album_artist(tags)), ("date", tags.get("year")),
                        ("track", tags.get("track")), ("lyrics", song_lyrics(tags) if tags.get("lyrics") is True else ""),
                        ("comment", "Sortovia: from " + source + (" (closest match)" if tags.get("closest") else ""))):
         if value:
@@ -1033,7 +1143,15 @@ def tag_song(path, tags, source="YouTube"):
     return new
 
 
+PUBLISH = threading.Lock()  # one at a time: two songs of the same name must not pick the same free file name
+
+
 def publish(path, out=None):
+    with PUBLISH:
+        return _publish(path, out)
+
+
+def _publish(path, out):
     """Copy a finished download from TMP into Download/YouTube: hidden .part name first
     (Sortovia skips hidden files), then renamed. Returns the final file name."""
     out = out or OUT
@@ -1077,7 +1195,7 @@ def yt_auto_retry(now=None):
     now = time.time() if now is None else now
     n = 0
     for j in JOBS:
-        if j["state"] != "failed" or j.get("auto", 0) >= AUTO_YT_MAX or PERMANENT_RE.search(j.get("error") or ""):
+        if j.get("preview") or j["state"] != "failed" or j.get("auto", 0) >= AUTO_YT_MAX or PERMANENT_RE.search(j.get("error") or ""):
             continue
         if now - j.setdefault("failed_at", now) < AUTO_YT_GAP:
             continue
@@ -1089,14 +1207,25 @@ def yt_auto_retry(now=None):
     return n
 
 
+def next_job():
+    """The top queued download whose place has room for one more, marked as downloading, or None."""
+    with LOCK:
+        yt_auto_retry()
+        room = settings()["at_once"]
+        for j in JOBS:
+            if j["state"] in ("downloading", "copying") and not (j.get("trailer") or j.get("preview")):
+                room[place_of(j)] -= 1
+        job = next((j for j in JOBS if j["state"] == "queued" and room[place_of(j)] > 0 and not j.get("preview")), None)
+        if job:
+            job["state"] = "downloading"
+            save_jobs()
+    return job
+
+
 def worker():
+    """Starts what's queued, each download in its own thread."""
     while True:
-        with LOCK:
-            yt_auto_retry()
-            job = next((j for j in JOBS if j["state"] == "queued"), None)
-            if job:
-                job["state"] = "downloading"
-                save_jobs()
+        job = next_job()
         if not job:
             WAKE.wait(30)
             WAKE.clear()
@@ -1108,12 +1237,7 @@ def worker():
                 save_jobs()
             time.sleep(60)
             continue
-        try:
-            run_job(job)
-        except Exception as e:
-            with LOCK:
-                job["state"], job["error"] = "failed", str(e)[:300]
-                save_jobs()
+        threading.Thread(target=run_extra, args=(job,), daemon=True).start()
 
 
 # ---------- what's known about each video (channel, upload date, series) ----------
@@ -2472,7 +2596,7 @@ class Handler(BaseHTTPRequestHandler):
         if u.path == "/yt/jobs":
             with LOCK:  # 2.1.0: a done one whose file has gone (moved to the Xbox, deleted) says so
                 jobs = [dict(j, gone=True) if j.get("state") == "done" and j.get("file")
-                        and not os.path.exists(j["file"]) else j for j in JOBS if not j.get("trailer")]
+                        and not os.path.exists(j["file"]) else j for j in JOBS if not (j.get("trailer") or j.get("preview"))]
                 return self._send({"jobs": jobs})
         if u.path == "/yt/meta":
             return self._send(dict(META_STATE, meta=META))
@@ -2524,7 +2648,7 @@ class Handler(BaseHTTPRequestHandler):
         if u.path in ("/yt/pause", "/yt/resume"):
             pause = u.path == "/yt/pause"
             with LOCK:
-                hit = [j for j in JOBS if (b.get("all") or j["id"] == b.get("id")) and
+                hit = [j for j in JOBS if (b.get("all") or j["id"] == b.get("id")) and not j.get("preview") and
                        j["state"] in (("queued", "downloading") if pause else ("paused",))]
                 for j in hit:
                     if pause and j["state"] == "downloading" and proc_of(j["id"]):
@@ -2554,6 +2678,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send({"ok": move_job(b.get("id"), b.get("to"))})
         if u.path == "/yt/stream":
             return self._send(stream(b.get("id")))
+        if u.path == "/yt/preview":
+            return self._send(preview((b.get("url") or "").strip(), str(b.get("title") or "")))
         if u.path == "/yt/trailer":
             return self._send(trailer(b.get("id")))
         if u.path == "/yt/start_now":
@@ -2580,6 +2706,12 @@ class Handler(BaseHTTPRequestHandler):
                     s[g["key"]] = b[g["key"]]
                     save_settings(s)
                     log("%s quality: %s" % (g["name"], dict(g["qualities"])[s[g["key"]]]))
+            for k, n in (b.get("at_once") if isinstance(b.get("at_once"), dict) else {}).items():
+                if k in AT_ONCE and n in range(1, AT_ONCE_MOST + 1):
+                    s["at_once"][k] = int(n)
+                    save_settings(s)
+                    log("downloads at a time, %s: %d" % (k, n))
+                    WAKE.set()
             if b.get("quality") in QUALITIES:
                 s["quality"] = b["quality"]
                 save_settings(s)
