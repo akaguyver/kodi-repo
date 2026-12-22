@@ -2,6 +2,15 @@
 
 Newest first. Each line says what the update changed for you.
 
+## 2.21 – Artists and albums in Search
+
+- **2.21.0**
+  - New: With TIDAL downloads on your phone, Search lists matching artists and albums on top. Press A on an artist to see their best-known songs, albums and singles, or on an album to see its songs. Tick all picks every song you don't have yet, and Back returns to the results.
+  - New: Songs from TIDAL also show up when no category is ticked, or when Music is ticked with others. Next 100 brings up more of them.
+  - New: Search marks songs from TIDAL that are in your library or already downloading.
+  - Fixed: Library > Tidy the library > Fix music folder names said it was done, but folders with codes like %2C%20 kept their songs and stayed. The songs now move and the old folder goes. A folder that can't be opened is reported and left alone.
+  - Fixed: Sort music packs asked you to fix tags when it hadn't found any songs. It now fixes folder names with codes in them first, and offers to remove pack folders that are empty.
+
 ## 2.20 – Music packs sorted into albums
 - **2.20.1**
   - New: Settings > Music downloads holds the song quality, lyrics and music packs. YouTube keeps only its video quality. Look has moved into General settings.

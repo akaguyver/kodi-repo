@@ -393,11 +393,11 @@ def music_search(q):
         resp.close()
 
 
-def search_songs(q, n, order="best"):
+def search_songs(q, n, order="best", lists=False):
     """A music search: YouTube Music's songs, then YouTube's videos for what it doesn't have."""
     if re.match(r"https?://", q):
         return search(q, n, order)
-    first = direct_songs(q)
+    first = (direct_lists(q) if lists else []) + direct_songs(q, n=10 if n <= 20 else 50)
     songs = []
     try:
         songs = music_search(q)[:max(n, 20)]
@@ -415,17 +415,60 @@ def search_songs(q, n, order="best"):
     return first + songs + [v for v in videos if v["id"] not in seen]
 
 
+def search_all(q, n, order="best", lists=False):
+    """A search for anything: YouTube, and the other place's songs and artists when they clearly fit the words."""
+    res = search(q, n, order)
+    if re.match(r"https?://", q):
+        return res
+    songs = [s for s in direct_songs(q) if _words(q) <= _words("%s %s" % (s.get("channel"), s.get("title")))][:5]
+    return (direct_lists(q, exact=True) if lists else []) + res[:5] + songs + res[5:]
+
+
+def _words(text):
+    return set(re.findall(r"\w+", re.sub(r"['\u2019]", "", (text or "").lower())))
+
+
+def direct_lists(q, exact=False):
+    """The other place's artists and albums that fit the words; exact: only an artist or album of just that name."""
+    there = songs_from()
+    if not there or not hasattr(there, "lists"):
+        return []
+    want, artists, albums = _words(q), [], []
+    try:
+        for x in there.lists(q):
+            name, whole = _words(x["title"]), _words("%s %s" % (x["title"], x.get("channel")))
+            if x["open"] == "artist":
+                if name == want or not exact and (want <= name or name and name <= want):
+                    artists.append((name != want, x))
+            elif want == name or not exact and want <= whole:
+                albums.append(x)
+    except Exception as e:
+        log("%s artists and albums: %s" % (there.NAME, e))
+        return []
+    return [x for _, x in sorted(artists, key=lambda a: a[0])][:1 if exact else 3] + albums[:2 if exact else 5]
+
+
+def open_there(url):
+    """{"title", "results"}: what's in one of its artists or albums."""
+    there = songs_from()
+    if not there or not hasattr(there, "open_list"):
+        raise IOError("sign in for these downloads in the helper app first")
+    if not there.LIST_RE.match(url):
+        raise IOError("that isn't an artist or an album")
+    return there.open_list(url)
+
+
 DIRECT_NOTE = {"text": ""}  # why the last search has nothing from the other place
 
 
-def direct_songs(q, strict=False):
+def direct_songs(q, strict=False, n=10):
     """The song from the other place (TIDAL), [] when it isn't there, isn't signed in or doesn't answer."""
     there = songs_from()
     if not there:
         DIRECT_NOTE["text"] = "%s isn't signed in: open the helper app" % SONGS_FROM.NAME if SONGS_FROM else ""
         return []
     try:
-        found = there.search(q, 10)
+        found = there.search(q, n)
         DIRECT_NOTE["text"] = "" if found else "%s has nothing for that" % there.NAME
         return found
     except Exception as e:
@@ -2254,8 +2297,11 @@ class Handler(BaseHTTPRequestHandler):
                 where = q.get("where", [""])[0]
                 if where == "direct":  # the other place only: [] when it isn't there
                     return self._send({"results": direct_songs(q.get("q", [""])[0], strict=True)})
-                find = search_songs if where == "songs" else search
-                res = find(q.get("q", [""])[0], min(int(q.get("n", ["15"])[0]), 40), q.get("order", ["best"])[0])
+                if where == "open":  # one of its artists or albums
+                    return self._send(open_there(q.get("q", [""])[0]))
+                args = q.get("q", [""])[0], min(int(q.get("n", ["15"])[0]), 40), q.get("order", ["best"])[0]
+                lists = q.get("lists", [""])[0] == "1"
+                res = search_songs(*args, lists=lists) if where == "songs" else search_all(*args, lists=lists) if where == "all" else search(*args)
                 return self._send({"results": res, "orders": ORDERS, "note": DIRECT_NOTE["text"] if where == "songs" else ""})
             except Exception as e:
                 return self._send({"error": str(e)}, 502)
