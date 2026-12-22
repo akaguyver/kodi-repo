@@ -70,9 +70,11 @@ DEFAULT_QUALITY = "1080"
 SONG_QUALITIES = {
     "song_premium": ("Premium: AAC 256 kbps (needs YouTube Premium and its cookies)",
                      ["-f", "141/bestaudio[ext=m4a]/bestaudio", "-x", "--audio-format", "m4a"]),
-    "song": ("Standard: AAC about 130 kbps (recommended)",
+    "song": ("Standard: AAC about 130 kbps, .m4a (recommended)",
              ["-f", "bestaudio[ext=m4a][format_id!=141]/bestaudio[ext=m4a]/bestaudio", "-x", "--audio-format", "m4a"]),
-    "song_opus": ("Opus about 130 kbps (fewer players know it)",
+    "song_mp3": ("MP3 192 kbps, made from Standard (for players without .m4a)",
+                 ["-f", "bestaudio[ext=m4a]/bestaudio", "-x", "--audio-format", "mp3", "--audio-quality", "192K"]),
+    "song_opus": ("Opus about 130 kbps (no covers, and its tags can't be edited in Sortovia)",
                   ["-f", "bestaudio[acodec=opus]/bestaudio", "-x", "--audio-format", "opus"]),
     "song_saver": ("Data saver: AAC about 50 kbps",
                    ["-f", "139/worstaudio[ext=m4a]/worstaudio", "-x", "--audio-format", "m4a"]),

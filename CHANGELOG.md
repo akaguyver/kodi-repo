@@ -2,6 +2,15 @@
 
 Newest first. Each line says what the update changed for you.
 
+## 2.19 – Your playlists in Kodi
+- **2.19.0** (MP3 for songs needs Sortovia Helper 0.1.34)
+  - New: when you get songs from a playlist, Sortovia makes a Kodi playlist of it (Music > Playlists), in the same order. Songs join it by themselves as they reach your music library.
+  - New: a song that is in your library already, or on its way, isn't downloaded again. Every playlist it's on uses the same file.
+  - Songs you add to or take out of one of these Kodi playlists stay that way. Delete the playlist in Kodi and Sortovia stops keeping it.
+  - New: the list of songs to check has two lines for each song, so the full name of what was found shows, with who it's by and its length.
+  - New: press X on a song in that list to see the other versions found and pick the right one, or to search with other words.
+  - New: songs from YouTube can be saved as MP3 (Settings > YouTube > Download quality).
+
 ## 2.18 – A quality setting for songs
 - **2.18.1** (needs Sortovia Helper 0.1.32 or newer for the new settings)
   - Fixed: songs from YouTube reached the Xbox's music without their artist and title being corrected.
