@@ -4,6 +4,10 @@ Newest first. Each line says what the update changed for you.
 
 ## 2.21 – Artists and albums in Search
 
+- **2.21.2**
+  - New: While music plays, the song and artist show at the top of Home, Search, Downloads and the menu pages.
+  - Fixed: The Y button did nothing in Sortovia while music was playing, so you couldn't tick anything. Kodi was taking it for its music screen.
+  - Fixed: On Search, the My playlists button covered part of the results count. It's now the same width and colour as the Search button.
 - **2.21.1**
   - Fixed: Library > Tidy the library > Fix music folder names left codes like %20 in the names of the songs themselves. It's now called Fix music names and does folders and songs.
   - Fixed: Episodes that finished in BiglyBT inside a bigger pack stayed on the phone when BiglyBT saved them to a folder you picked. They move to the Xbox again.
