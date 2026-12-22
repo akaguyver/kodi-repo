@@ -3,6 +3,10 @@
 Newest first. Each line says what the update changed for you.
 
 ## 2.18 – A quality setting for songs
+- **2.18.1** (needs Sortovia Helper 0.1.32 or newer for the new settings)
+  - Fixed: songs from YouTube reached the Xbox's music without their artist and title being corrected.
+  - New: the list of songs to check says YouTube Music or YouTube for each, not just YouTube.
+  - New: when one of your music services was skipped, the search and the list say why.
 - **2.18.0** (the new settings need Sortovia Helper 0.1.32)
   - New: Settings > YouTube > Download quality now has separate settings for songs and for videos, so choosing a video quality no longer changes how songs sound.
   - New: songs can be saved as Premium (256 kbps, needs YouTube Premium), Standard, Opus or Data saver.

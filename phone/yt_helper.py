@@ -102,7 +102,7 @@ def quality_groups(s):
     """What the add-on's Download quality offers: one list for each place."""
     out = []
     if SONGS_FROM:
-        out.append({"key": "direct", "name": SONGS_FROM.NAME, "now": s["direct"],
+        out.append({"key": "direct", "name": SONGS_FROM.NAME + ("" if SONGS_FROM.signed_in() else " (not signed in)"), "now": s["direct"],
                     "qualities": [[k, v[0]] for k, v in SONGS_FROM.QUALITIES.items()]})
     out.append({"key": "song", "name": "YouTube Music (songs)", "now": s["song"],
                 "qualities": [[k, v[0]] for k, v in SONG_QUALITIES.items()]})
@@ -413,15 +413,24 @@ def search_songs(q, n, order="best"):
     return first + songs + [v for v in videos if v["id"] not in seen]
 
 
-def direct_songs(q):
+DIRECT_NOTE = {"text": ""}  # why the last search has nothing from the other place
+
+
+def direct_songs(q, strict=False):
     """The song from the other place (TIDAL), [] when it isn't there, isn't signed in or doesn't answer."""
     there = songs_from()
     if not there:
+        DIRECT_NOTE["text"] = "%s isn't signed in: open the helper app" % SONGS_FROM.NAME if SONGS_FROM else ""
         return []
     try:
-        return there.search(q, 10)
+        found = there.search(q, 10)
+        DIRECT_NOTE["text"] = "" if found else "%s has nothing for that" % there.NAME
+        return found
     except Exception as e:
         log("%s search failed (%s), using YouTube" % (there.NAME, e))
+        DIRECT_NOTE["text"] = str(e)[:120]
+        if strict:
+            raise
         return []
 
 
@@ -2242,10 +2251,10 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 where = q.get("where", [""])[0]
                 if where == "direct":  # the other place only: [] when it isn't there
-                    return self._send({"results": direct_songs(q.get("q", [""])[0])})
+                    return self._send({"results": direct_songs(q.get("q", [""])[0], strict=True)})
                 find = search_songs if where == "songs" else search
-                return self._send({"results": find(q.get("q", [""])[0], min(int(q.get("n", ["15"])[0]), 40),
-                                                   q.get("order", ["best"])[0]), "orders": ORDERS})
+                res = find(q.get("q", [""])[0], min(int(q.get("n", ["15"])[0]), 40), q.get("order", ["best"])[0])
+                return self._send({"results": res, "orders": ORDERS, "note": DIRECT_NOTE["text"] if where == "songs" else ""})
             except Exception as e:
                 return self._send({"error": str(e)}, 502)
         if u.path == "/yt/torrents":
