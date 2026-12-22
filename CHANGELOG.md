@@ -2,6 +2,14 @@
 
 Newest first. Each line says what the update changed for you.
 
+## 2.18 – A quality setting for songs
+- **2.18.0** (the new settings need Sortovia Helper 0.1.32)
+  - New: Settings > YouTube > Download quality now has separate settings for songs and for videos, so choosing a video quality no longer changes how songs sound.
+  - New: songs can be saved as Premium (256 kbps, needs YouTube Premium), Standard, Opus or Data saver.
+  - New: videos can be saved at up to 1440p.
+  - Changed: Get the ticked songs now offers "Best place for each song", "Torrents only" or "No torrents".
+  - Fixed: a playlist song that is the very same recording is now ticked for you even when its listed length differs.
+
 ## 2.17 – Music searches use YouTube Music
 - **2.17.0** (needs Sortovia Helper 0.1.31)
   - New: when you search for music only, songs from YouTube Music come first, marked YT MUSIC, with the artist and album shown. Ordinary YouTube videos follow.

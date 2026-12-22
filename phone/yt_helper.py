@@ -59,12 +59,56 @@ META_FILE = os.path.join(CONF, "yt-meta.json")  # channel, upload date ... of ea
 # preferring H.264/AAC in .mp4, which every Kodi plays; 4K on YouTube is VP9/AV1 only.
 QUALITIES = {
     "2160": ("Best, up to 4K (big files)", ["-S", "res:2160,vcodec:h264,acodec:aac,ext:mp4:m4a", "--merge-output-format", "mp4"]),
+    "1440": ("Up to 1440p", ["-S", "res:1440,vcodec:h264,acodec:aac,ext:mp4:m4a", "--merge-output-format", "mp4"]),
     "1080": ("Full HD 1080p (recommended)", ["-S", "res:1080,vcodec:h264,acodec:aac,ext:mp4:m4a", "--merge-output-format", "mp4"]),
     "720": ("HD 720p (smaller, saves data)", ["-S", "res:720,vcodec:h264,acodec:aac,ext:mp4:m4a", "--merge-output-format", "mp4"]),
     "480": ("SD 480p (smallest video)", ["-S", "res:480,vcodec:h264,acodec:aac,ext:mp4:m4a", "--merge-output-format", "mp4"]),
     "audio": ("Sound only (.m4a - not sorted into the library)", ["-f", "bestaudio[ext=m4a]/bestaudio", "-x", "--audio-format", "m4a"]),
 }
 DEFAULT_QUALITY = "1080"
+# The sound of a song, from YouTube Music or YouTube. Never MP3 or FLAC: turning YouTube's sound into those can't improve it.
+SONG_QUALITIES = {
+    "song_premium": ("Premium: AAC 256 kbps (needs YouTube Premium and its cookies)",
+                     ["-f", "141/bestaudio[ext=m4a]/bestaudio", "-x", "--audio-format", "m4a"]),
+    "song": ("Standard: AAC about 130 kbps (recommended)",
+             ["-f", "bestaudio[ext=m4a][format_id!=141]/bestaudio[ext=m4a]/bestaudio", "-x", "--audio-format", "m4a"]),
+    "song_opus": ("Opus about 130 kbps (fewer players know it)",
+                  ["-f", "bestaudio[acodec=opus]/bestaudio", "-x", "--audio-format", "opus"]),
+    "song_saver": ("Data saver: AAC about 50 kbps",
+                   ["-f", "139/worstaudio[ext=m4a]/worstaudio", "-x", "--audio-format", "m4a"]),
+}
+DEFAULT_SONG = "song"
+
+try:  # another place for songs, only in builds that have the file
+    import tidal_dl as SONGS_FROM
+except ImportError:
+    SONGS_FROM = None
+
+
+def songs_from():
+    """The other place for songs when it's there and signed in, else None. It goes before YouTube."""
+    return SONGS_FROM if SONGS_FROM and SONGS_FROM.signed_in() else None
+
+
+def from_there(url):
+    return bool(SONGS_FROM and SONGS_FROM.URL_RE.match(url or ""))
+
+
+def quality_args(key):
+    return (QUALITIES.get(key) or SONG_QUALITIES.get(key) or QUALITIES[DEFAULT_QUALITY])[1]
+
+
+def quality_groups(s):
+    """What the add-on's Download quality offers: one list for each place."""
+    out = []
+    if SONGS_FROM:
+        out.append({"key": "direct", "name": SONGS_FROM.NAME, "now": s["direct"],
+                    "qualities": [[k, v[0]] for k, v in SONGS_FROM.QUALITIES.items()]})
+    out.append({"key": "song", "name": "YouTube Music (songs)", "now": s["song"],
+                "qualities": [[k, v[0]] for k, v in SONG_QUALITIES.items()]})
+    out.append({"key": "quality", "name": "YouTube videos", "now": s["quality"],
+                "qualities": [[k, v[0]] for k, v in QUALITIES.items()]})
+    return out
 
 
 def settings():
@@ -75,6 +119,10 @@ def settings():
         s = {}
     if s.get("quality") not in QUALITIES:
         s["quality"] = DEFAULT_QUALITY
+    if s.get("song") not in SONG_QUALITIES:
+        s["song"] = DEFAULT_SONG
+    if SONGS_FROM and s.get("direct") not in SONGS_FROM.QUALITIES:
+        s["direct"] = SONGS_FROM.DEFAULT
     return s
 
 
@@ -347,6 +395,7 @@ def search_songs(q, n, order="best"):
     """A music search: YouTube Music's songs, then YouTube's videos for what it doesn't have."""
     if re.match(r"https?://", q):
         return search(q, n, order)
+    first = direct_songs(q)
     songs = []
     try:
         songs = music_search(q)[:max(n, 20)]
@@ -361,7 +410,19 @@ def search_songs(q, n, order="best"):
             log("YouTube search failed (%s), showing YouTube Music only" % e)
             videos = []
     seen = {s["id"] for s in songs}
-    return songs + [v for v in videos if v["id"] not in seen]
+    return first + songs + [v for v in videos if v["id"] not in seen]
+
+
+def direct_songs(q):
+    """The song from the other place (TIDAL), [] when it isn't there, isn't signed in or doesn't answer."""
+    there = songs_from()
+    if not there:
+        return []
+    try:
+        return there.search(q, 10)
+    except Exception as e:
+        log("%s search failed (%s), using YouTube" % (there.NAME, e))
+        return []
 
 
 def sort_results(res, order):
@@ -503,9 +564,16 @@ def add_job(url, title="", quality=None, tags=None):
         for j in JOBS:
             if j["url"] == url and j["state"] in ("queued", "downloading", "paused"):
                 return j
+        chosen = settings()
+        if from_there(url):
+            quality = chosen["direct"]
+        elif tags and quality == "audio":  # a song: its own setting, the videos' one is left alone
+            quality = chosen["song"]
+        elif quality not in QUALITIES:
+            quality = chosen["quality"]
         job = {"id": "%d%03d" % (time.time(), len(JOBS) % 1000), "url": url, "title": title or url,
                "state": "queued", "pct": 0.0, "speed": "", "eta": "", "file": "", "error": "",
-               "quality": quality if quality in QUALITIES else settings()["quality"],
+               "quality": quality,
                "added": time.strftime("%Y-%m-%d %H:%M")}
         if isinstance(tags, dict):
             job["tags"] = tags
@@ -642,9 +710,16 @@ def move_job(job_id, to):
 
 
 def job_cmd(job):
+    if from_there(job["url"]):
+        python = json.loads(os.environ["YT_DLP_CMD"])[0] if os.environ.get("YT_DLP_CMD") else sys.executable
+        return [python, os.path.abspath(SONGS_FROM.__file__), "get", job["url"], job.get("quality") or "", job_dir(job),
+                ffmpeg() or "ffmpeg"]
+    url = job["url"]
+    if job.get("quality") == "song_premium":  # only YouTube Music's own address has the Premium sound
+        url = url.replace("https://www.youtube.com/", "https://music.youtube.com/")
     return base_cmd() + [
         "--no-playlist", "--newline", "--quiet", "--progress", "--no-simulate",
-    ] + QUALITIES[job.get("quality") if job.get("quality") in QUALITIES else DEFAULT_QUALITY][1] + [
+    ] + quality_args(job.get("quality")) + [
         "--windows-filenames", "--trim-filenames", "180", "--no-mtime",
         # The hotspot / mobile data drops out now and then ("Did not get any data blocks"):
         # keep retrying pieces instead of failing the whole video.
@@ -661,7 +736,7 @@ def job_cmd(job):
         "--print", "after_move:KSFILE %(filepath)s",
         "--print", "after_move:KSMETA %(.{" + ",".join(META_FIELDS) + "})j",
         "--embed-metadata",  # channel, upload date and link go into the file itself too
-        job["url"],
+        url,
     ]
 
 
@@ -706,6 +781,11 @@ def run_job(job, extra=False):
                 job["title"] = line[8:]
             elif line.startswith("KSFILE "):
                 job["file"] = line[7:]
+            elif line.startswith("KSTAGS "):  # the exact tags; what the playlist said is kept
+                try:
+                    job["tags"] = dict(json.loads(line[7:]), **dict((k, v) for k, v in (job.get("tags") or {}).items() if v))
+                except ValueError:
+                    pass
             elif line.startswith("KSMETA "):
                 try:
                     job["meta"] = trim_meta(json.loads(line[7:]))
@@ -729,7 +809,7 @@ def run_job(job, extra=False):
     if job["state"] == "copying":
         try:
             if job.get("tags"):
-                name = publish(tag_song(job["file"], job["tags"]))
+                name = publish(tag_song(job["file"], job["tags"], SONGS_FROM.NAME if from_there(job["url"]) else "YouTube"))
             else:
                 name = publish(job["file"], TRAILERS if job.get("trailer") else None)
             drop_job_files(job)  # (only job.json and leftovers by now)
@@ -753,10 +833,42 @@ def run_job(job, extra=False):
                 job["state"], job["error"] = "queued", ""
                 log("connection dropped, trying again (%d of 3): %s" % (job["tries"], job["url"]))
                 WAKE.set()
+            elif from_there(job["url"]):
+                job["state"], job["error"] = "copying", ""  # shown as busy while YouTube is searched, below
             else:
                 job["state"], job["error"] = "failed", explain(err)
                 log("failed: %s - %s" % (job["url"], job["error"]))
         save_jobs()
+    if job["state"] == "copying":
+        song_elsewhere(job, "".join(err_lines).strip()[-300:])
+
+
+def song_elsewhere(job, err):
+    """A song the other place couldn't give after all: the same song from YouTube Music, else it's failed."""
+    log("%s couldn't give %s: %s" % (SONGS_FROM.NAME, job.get("title") or job["url"], err))
+    tags, hit = job.get("tags") or {}, None
+    length = int(tags.get("length") or 0)
+    if tags.get("title") and length:
+        try:
+            artist = (tags.get("artist") or "").split(",")[0]
+            for v in music_search("%s %s" % (artist, tags["title"])):
+                if plain_name(v["title"]) == plain_name(tags["title"]) and abs((v.get("duration") or 0) - length) <= 7 \
+                        and plain_name(artist) in plain_name(v.get("channel")):
+                    hit = v
+                    break
+        except Exception as e:
+            log("YouTube Music search failed: %s" % e)
+    with LOCK:
+        if job["state"] != "copying":  # removed or paused meanwhile
+            pass
+        elif hit:
+            drop_job_files(job)
+            job.update(url=hit["url"], quality=settings()["song"], state="queued", pct=0.0, file="", error="", tries=0)
+            log("taking it from YouTube Music instead: %s" % hit["url"])
+        else:
+            job["state"], job["error"] = "failed", re.sub(r"^ERROR: ", "", err) or "%s didn't give the song" % SONGS_FROM.NAME
+        save_jobs()
+    WAKE.set()
 
 
 def plain_name(s):
@@ -834,7 +946,7 @@ def fetch_cover(url, folder):
         return None
 
 
-def tag_song(path, tags):
+def tag_song(path, tags, source="YouTube"):
     """A song's sound, named "Artist - Title" and tagged. Auto move takes it from Download/YouTube to the Xbox's
     music by these tags. The comment says where it came from, so a better copy may replace it."""
     safe = lambda s: re.sub(r'[\\/:*?"<>|]+', "_", (s or "").strip()).strip(". ")[:80]
@@ -843,15 +955,16 @@ def tag_song(path, tags):
     stem, ext = os.path.splitext(path)
     name = " - ".join(x for x in (safe(artist.split(",")[0]), safe(title)) if x) or os.path.basename(stem)
     new = os.path.join(os.path.dirname(path), name + ext)
-    cover = fetch_cover(tags.get("cover"), os.path.dirname(path)) if ext.lower() == ".m4a" else None
+    cover = fetch_cover(tags.get("cover"), os.path.dirname(path)) if ext.lower() in (".m4a", ".mp3", ".flac") else None
     start = [ffmpeg() or "ffmpeg", "-y", "-loglevel", "error", "-i", path]
     art = ["-i", cover, "-map", "0:a", "-map", "1:v", "-disposition:v:0", "attached_pic"] if cover else ["-map", "0"]
     cmd = ["-c", "copy"]
     for key, value in (("artist", artist), ("title", title), ("album", album), ("date", tags.get("year")),
                        ("track", tags.get("track")), ("lyrics", song_lyrics(tags) if tags.get("lyrics") is True else ""),
-                       ("comment", "Sortovia: from YouTube" + (" (closest match)" if tags.get("closest") else ""))):
+                       ("comment", "Sortovia: from " + source + (" (closest match)" if tags.get("closest") else ""))):
         if value:
-            cmd += ["-metadata", "%s=%s" % (key, value)]
+            # Opus keeps its tags with the sound, not with the file: written to the file, the video's own would stay
+            cmd += ["-metadata:s:a:0" if ext.lower() == ".opus" else "-metadata", "%s=%s" % (key, value)]
     out = os.path.join(os.path.dirname(path), "tagged" + ext)
     run = lambda maps: subprocess.run(start + maps + cmd + [out], capture_output=True, timeout=300).returncode == 0
     done = run(art) or bool(cover) and run(["-map", "0"])
@@ -2127,7 +2240,10 @@ class Handler(BaseHTTPRequestHandler):
         if u.path == "/yt/search":
             cookies_status()
             try:
-                find = search_songs if q.get("where", [""])[0] == "songs" else search
+                where = q.get("where", [""])[0]
+                if where == "direct":  # the other place only: [] when it isn't there
+                    return self._send({"results": direct_songs(q.get("q", [""])[0])})
+                find = search_songs if where == "songs" else search
                 return self._send({"results": find(q.get("q", [""])[0], min(int(q.get("n", ["15"])[0]), 40),
                                                    q.get("order", ["best"])[0]), "orders": ORDERS})
             except Exception as e:
@@ -2146,6 +2262,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send({"jobs": jobs})
         if u.path == "/yt/meta":
             return self._send(dict(META_STATE, meta=META))
+        if u.path == "/yt/direct":  # the helper app's sign-in button and the add-on ask this
+            return self._send(SONGS_FROM.status() if SONGS_FROM else {"signed_in": False})
         if u.path == "/yt/leftovers":
             return self._send({"leftovers": leftovers()})
         if u.path == "/tor/jobs":
@@ -2229,8 +2347,18 @@ class Handler(BaseHTTPRequestHandler):
             return self._send({"ok": bool(job)})
         if u.path == "/yt/leftovers/delete":
             return self._send({"ok": delete_leftover(b.get("key") or "")})
+        if u.path in ("/yt/direct/login", "/yt/direct/logout") and SONGS_FROM:
+            try:
+                return self._send(SONGS_FROM.login() if u.path.endswith("login") else SONGS_FROM.sign_out() or {"ok": True})
+            except Exception as e:
+                return self._send({"error": str(e)}, 502)
         if u.path == "/yt/settings":
             s = settings()
+            for g in quality_groups(s):
+                if g["key"] != "quality" and b.get(g["key"]) in dict(g["qualities"]):
+                    s[g["key"]] = b[g["key"]]
+                    save_settings(s)
+                    log("%s quality: %s" % (g["name"], dict(g["qualities"])[s[g["key"]]]))
             if b.get("quality") in QUALITIES:
                 s["quality"] = b["quality"]
                 save_settings(s)
@@ -2239,7 +2367,7 @@ class Handler(BaseHTTPRequestHandler):
                 s["order"] = b["order"]
                 save_settings(s)
             s.setdefault("order", "best")
-            return self._send({"settings": s, "qualities": [[k, v[0]] for k, v in QUALITIES.items()],
+            return self._send({"settings": s, "qualities": [[k, v[0]] for k, v in QUALITIES.items()], "groups": quality_groups(s),
                                "orders": ORDERS})
         if u.path == "/yt/cookies":
             # "Import cookies now": look in Download right away and say what happened
