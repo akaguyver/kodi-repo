@@ -259,15 +259,18 @@ def ffmpeg():
     return os.environ.get("YT_FFMPEG") or tool("ffmpeg")
 
 
-def base_cmd():
+def base_cmd(quick=False):
+    """quick: without YouTube's JavaScript and the sign-in."""
     cmd = ytdlp_cmd() + ["--no-warnings"]
     js = js_runtime()
-    if js:
+    if quick:
+        cmd += ["--no-js-runtimes"]
+    elif js:
         cmd += ["--js-runtimes", js]
     ff = ffmpeg()
     if ff:
         cmd += ["--ffmpeg-location", ff]  # joins the video and sound tracks
-    if os.path.exists(COOKIES):
+    if os.path.exists(COOKIES) and not quick:
         cmd += ["--cookies", COOKIES]
     return cmd
 
@@ -857,6 +860,12 @@ def move_job(job_id, to):
     return True
 
 
+def quick_song(job):
+    """A standard song's first try: YouTube gives the plain 130 kbps sound without its JavaScript being worked through,
+    which takes the phone 15 to 25 seconds a song (more with several at once). When that fails: job["full"], everything."""
+    return place_of(job) == "song" and job.get("quality") in ("song", "song_mp3") and not (job.get("full") or job.get("preview"))
+
+
 def job_cmd(job):
     if from_there(job["url"]):
         python = json.loads(os.environ["YT_DLP_CMD"])[0] if os.environ.get("YT_DLP_CMD") else sys.executable
@@ -867,9 +876,12 @@ def job_cmd(job):
         return preview_cmd(job)
     if job.get("quality") == "song_premium":  # only YouTube Music's own address has the Premium sound
         url = url.replace("https://www.youtube.com/", "https://music.youtube.com/")
-    return base_cmd() + [
+    how = quality_args(job.get("quality"))
+    if quick_song(job):
+        how = ["-f", "140"] + how[2:]  # that same sound or nothing
+    return base_cmd(quick_song(job)) + [
         "--no-playlist", "--newline", "--quiet", "--progress", "--no-simulate",
-    ] + quality_args(job.get("quality")) + [
+    ] + how + [
         "--windows-filenames", "--trim-filenames", "180", "--no-mtime",
         # The hotspot / mobile data drops out now and then ("Did not get any data blocks"):
         # keep retrying pieces instead of failing the whole video.
@@ -890,6 +902,21 @@ def job_cmd(job):
     ]
 
 
+# Seconds a download may say nothing before it's stopped and tried again, or it would keep its place for ever.
+# Longer for a video: its pieces are asked for again up to 30 times, and joining a big one takes a while.
+SILENT_MOST = {"direct": 900, "song": 900, "quality": 2700}
+
+
+def stop_when_silent(proc, heard, most):
+    """Ends proc when nothing was heard for that long (time.monotonic stands still while the phone sleeps)."""
+    while proc.poll() is None:
+        if time.monotonic() - heard["last"] > most:
+            heard["hung"] = True
+            proc.kill()
+            return
+        time.sleep(min(5, most / 4))
+
+
 def run_job(job, extra=False):
     os.makedirs(OUT, exist_ok=True)
     os.makedirs(TMP, exist_ok=True)
@@ -902,7 +929,10 @@ def run_job(job, extra=False):
         pass
     cmd = job_cmd(job)
     log("downloading %s (%s)" % (job.get("title") or "", job["url"]))
-    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, bufsize=1)
+    place, began = place_of(job), time.monotonic()
+    step = lambda what: log("%s %s: %s after %d s" % (place, job["id"], what, time.monotonic() - began))
+    heard = {"last": began, "hung": False}
+    proc =subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, bufsize=1)
     if extra:
         EXTRA[job["id"]] = proc
     else:
@@ -910,10 +940,14 @@ def run_job(job, extra=False):
     err_lines = []
     t = threading.Thread(target=lambda: err_lines.extend(proc.stderr), daemon=True)
     t.start()
+    threading.Thread(target=stop_when_silent, args=(proc, heard, SILENT_MOST[place]), daemon=True).start()
     part = 0
     last_pct = -1.0
     for line in proc.stdout:
+        heard["last"] = time.monotonic()
         line = line.strip()
+        if line.startswith(("KSTITLE ", "KSFILE ")):
+            step("found" if line.startswith("KSTITLE ") else "downloaded")
         m = PROG_RE.match(line)
         with LOCK:
             if m:
@@ -972,6 +1006,7 @@ def run_job(job, extra=False):
                 if job.get("meta"):
                     remember_meta(name, job["meta"])
             log("done: %s" % name)
+            step("finished")
         except OSError as e:
             with LOCK:
                 job["state"], job["error"] = "failed", explain(str(e)) or "couldn't copy into Download/YouTube"
@@ -979,7 +1014,8 @@ def run_job(job, extra=False):
         if job["state"] in ("done", "failed", "cancelled", "paused", "queued"):
             pass
         else:
-            err = "".join(err_lines)
+            err = "".join(err_lines) + ("\nERROR: timed out: it stopped answering" if heard["hung"] else "")
+            step("stopped answering" if heard["hung"] else "gave up")
             if job.get("preview"):
                 preview_failed(job, err)
             elif TRANSIENT_RE.search(err) and job.get("tries", 0) < 3:
@@ -990,6 +1026,10 @@ def run_job(job, extra=False):
                 WAKE.set()
             elif from_there(job["url"]):
                 job["state"], job["error"] = "copying", ""  # shown as busy while YouTube is searched, below
+            elif quick_song(job):
+                job["full"], job["state"], job["error"] = True, "queued", ""
+                log("song %s: not that way (%s), now with YouTube's JavaScript and the sign-in" % (job["id"], explain(err)))
+                WAKE.set()
             else:
                 job["state"], job["error"] = "failed", explain(err)
                 log("failed: %s - %s" % (job["url"], job["error"]))
@@ -2596,8 +2636,8 @@ class Handler(BaseHTTPRequestHandler):
         if u.path == "/yt/jobs":
             with LOCK:  # 2.1.0: a done one whose file has gone (moved to the Xbox, deleted) says so
                 jobs = [dict(j, gone=True) if j.get("state") == "done" and j.get("file")
-                        and not os.path.exists(j["file"]) else j for j in JOBS if not (j.get("trailer") or j.get("preview"))]
-                return self._send({"jobs": jobs})
+                        and not os.path.exists(j["file"]) else dict(j) for j in JOBS if not (j.get("trailer") or j.get("preview"))]
+            return self._send({"jobs": jobs})  # not with LOCK held: a slow Xbox would hold every download up
         if u.path == "/yt/meta":
             return self._send(dict(META_STATE, meta=META))
         if u.path == "/yt/direct":  # the helper app's sign-in button and the add-on ask this

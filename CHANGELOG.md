@@ -4,6 +4,12 @@ Newest first. Each line says what the update changed for you.
 
 ## 2.28 – Listen first, and tidy in the background
 
+- **2.28.1** (update the Sortovia Helper app's Python part too)
+  - Fixed: Fix artists and soundtracks put songs under Various Artists or Soundtracks when their artist was known. With one or two songs from an album, each now goes under its own artist. An album or soundtrack by one artist goes under that artist. Run it again to put songs back.
+  - Fixed: Names with periods for spaces, such as The.Paper.Lamps.Band, are now found by Album folder names and Tidy all. Real periods stay.
+  - Fixed: YouTube songs took a long time to start, and a stuck download could hold its place forever.
+  - Changed: Similar artists is now called Similar, next to Discover. Pages use more of the right side of the screen.
+  - Changed: B stops a song you're previewing. Previews load in the background, so the buttons should keep working.
 - **2.28.0** (update the Sortovia Helper app's Python part too)
   - New: A small Play button on songs in the search results, and one before Download, so you can hear a song first.
   - New: Similar artists on the Search page, for the artist you searched for or type in.
