@@ -4,6 +4,9 @@ Newest first. Each line says what the update changed for you.
 
 ## 2.28 – Listen first, and tidy in the background
 
+- **2.28.2** (update the Sortovia Helper app's Python part too)
+  - Fixed: Some YouTube songs failed with "No such file or directory". It happened when the new name differed only in capital letters.
+  - Fixed: After Fix artists and soundtracks, Sortovia could say songs were missing when it had only removed songs listed twice.
 - **2.28.1** (update the Sortovia Helper app's Python part too)
   - Fixed: Fix artists and soundtracks put songs under Various Artists or Soundtracks when their artist was known. With one or two songs from an album, each now goes under its own artist. An album or soundtrack by one artist goes under that artist. Run it again to put songs back.
   - Fixed: Names with periods for spaces, such as The.Paper.Lamps.Band, are now found by Album folder names and Tidy all. Real periods stay.

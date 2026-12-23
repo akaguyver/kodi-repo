@@ -1175,11 +1175,9 @@ def tag_song(path, tags, source="YouTube"):
     if cover:
         os.remove(cover)
     if done:
-        os.replace(out, new)
-        if new != path and os.path.exists(path):
-            os.remove(path)
-    else:
-        os.replace(path, new)  # untagged is still the song
+        os.replace(out, path)  # (else it goes in untagged: still the song)
+    # Renamed, never "write the new name, delete the old": on the phone "LYK" and "Lyk" are one file, the song itself
+    os.replace(path, new)
     return new
 
 
