@@ -4,6 +4,11 @@ Newest first. Each line says what the update changed for you.
 
 ## 2.28 – Listen first, and tidy in the background
 
+- **2.28.6**
+  - New: Before a music or playlist-song search, choose where to look: Everywhere, TIDAL (when signed in), YouTube, SoundCloud or Torrents. Change it with "Look in" on the results page.
+  - Fixed: SoundCloud is now searched along with the others, not only when nothing else had the song.
+  - Changed: Music results are closest first, and TIDAL, YouTube and SoundCloud take turns among equally close ones. For a playlist song, different songs are left out and the song itself comes before torrents.
+  - Changed: A torrent that didn't work before is marked, put last and never ticked for you.
 - **2.28.5**
   - Fixed: Pressing X on a playlist song could show only TIDAL versions. The list now has versions from each place that found the song.
   - Changed: That list is in order of how close each one is to your song, and different songs are left out.
