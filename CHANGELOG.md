@@ -4,6 +4,12 @@ Newest first. Each line says what the update changed for you.
 
 ## 2.28 – Listen first, and tidy in the background
 
+- **2.28.5**
+  - Fixed: Pressing X on a playlist song could show only TIDAL versions. The list now has versions from each place that found the song.
+  - Changed: That list is in order of how close each one is to your song, and different songs are left out.
+  - Fixed: Songs with nothing close stay in the list to check, so you can press X and search for them.
+  - Fixed: Search with other words now includes SoundCloud.
+  - New: Look on SoundCloud, in the same list, finds SoundCloud versions of any song.
 - **2.28.4** (update the Sortovia Helper app's Python part too)
   - New: SoundCloud is checked last, for songs nothing else has. Previews, locked songs and songs that need a sign-in are skipped.
   - Changed: Songs with "Original Mix", "Radio Edit", "feat." or "with" in the title are matched better.
