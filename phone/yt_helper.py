@@ -167,15 +167,42 @@ SIGNED_IN = ("\tSAPISID\t", "\tLOGIN_INFO\t", "\t__Secure-3PSID\t")
 
 
 def signed_in(text):
-    return any(n in text for n in SIGNED_IN)
+    """Has a sign-in cookie that isn't past its date (0: kept until the browser closes, no date)."""
+    now = time.time()
+    for line in text.splitlines():
+        part = line.split("\t")
+        if len(part) >= 7 and "\t%s\t" % part[5] in SIGNED_IN:
+            until = int(part[4]) if part[4].isdigit() else 0
+            if not until or until > now:
+                return True
+    return False
+
+
+def _stored():
+    try:
+        with open(COOKIES, encoding="utf-8", errors="replace") as f:
+            return f.read()
+    except OSError:
+        return ""
 
 
 def _have_signed_in():
+    return not os.path.exists(COOKIES + ".rejected") and signed_in(_stored())
+
+
+def cookies_used(cmd, err="", worked=False):
+    """After yt-dlp ran: YouTube turning the cookies down is remembered until a download works with them."""
+    if "--cookies" not in cmd:
+        return
+    mark = COOKIES + ".rejected"
     try:
-        with open(COOKIES, encoding="utf-8", errors="replace") as f:
-            return signed_in(f.read())
+        if worked:
+            os.remove(mark)
+        elif "not a bot" in err or ("Sign in to confirm" in err and "confirm your age" not in err):
+            with open(mark, "w"):
+                pass
     except OSError:
-        return False
+        pass
 
 
 def import_cookies():
@@ -198,7 +225,7 @@ def import_cookies():
         if not text.lstrip().startswith("# Netscape") and "\tTRUE\t" not in text and "\tFALSE\t" not in text:
             continue  # not a cookies.txt (Netscape format) file
         name = os.path.basename(path)
-        if not signed_in(text) and _have_signed_in():
+        if not signed_in(text) and any(n in _stored() for n in SIGNED_IN):
             try:
                 os.remove(path)
             except OSError:
@@ -210,6 +237,10 @@ def import_cookies():
         with open(COOKIES, "w", encoding="utf-8") as f:
             f.write(text)
         os.chmod(COOKIES, 0o600)
+        try:
+            os.remove(COOKIES + ".rejected")  # new cookies: try them
+        except OSError:
+            pass
         try:
             os.remove(path)  # don't leave sign-in cookies in the shared folder
         except OSError:
@@ -530,6 +561,7 @@ def ytdlp_search(q, n):
     except subprocess.TimeoutExpired:
         raise RuntimeError("YouTube didn't answer within 3 minutes. The phone's internet is very slow right now "
                            "(a download or Kodi's library scan may be using it). Try again in a while.")
+    cookies_used(cmd, p.stderr)
     if p.returncode != 0:
         raise RuntimeError(explain(p.stderr))
     data = json.loads(p.stdout)
@@ -699,6 +731,7 @@ def stream(video):
         p = subprocess.run(cmd, capture_output=True, text=True, timeout=90)
     except subprocess.TimeoutExpired:
         return {"error": "YouTube didn't answer"}
+    cookies_used(cmd, p.stderr)
     if p.returncode != 0:
         return {"error": explain(p.stderr)}
     info = json.loads(p.stdout)
@@ -976,6 +1009,7 @@ def run_job(job, extra=False):
                 except ValueError:
                     pass
     proc.wait()
+    cookies_used(cmd, "".join(err_lines), proc.returncode == 0)
     t.join(5)
     with LOCK:
         if extra:
@@ -1317,8 +1351,10 @@ def _key(name):
 
 
 def fetch_meta(url):
-    p = subprocess.run(base_cmd() + ["-j", "--skip-download", "--no-playlist", url],
+    cmd = base_cmd() + ["-j", "--skip-download", "--no-playlist", url]
+    p = subprocess.run(cmd,
                        capture_output=True, text=True, timeout=180)
+    cookies_used(cmd, p.stderr)
     if p.returncode != 0:
         raise RuntimeError(explain(p.stderr))
     return trim_meta(json.loads(p.stdout))

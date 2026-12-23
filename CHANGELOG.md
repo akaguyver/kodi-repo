@@ -4,6 +4,12 @@ Newest first. Each line says what the update changed for you.
 
 ## 2.28 – Listen first, and tidy in the background
 
+- **2.28.3** (update the Sortovia Helper app too)
+  - Changed: A soundtrack or score with 3 or more songs now always stays in Soundtracks. When one artist made it, their name is the album artist. On 10 or more songs, one in ten may be someone else's.
+  - New: Playlists show how many of their songs are already in your library.
+  - Fixed: Colour codes no longer show in lists.
+  - New: New MP3, FLAC and M4A songs get Remixed by filled in automatically when it's clear.
+  - Fixed: The helper app's sign-in buttons show when you're signed in, and no longer when the sign-in has expired.
 - **2.28.2** (update the Sortovia Helper app's Python part too)
   - Fixed: Some YouTube songs failed with "No such file or directory". It happened when the new name differed only in capital letters.
   - Fixed: After Fix artists and soundtracks, Sortovia could say songs were missing when it had only removed songs listed twice.
