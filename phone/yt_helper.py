@@ -37,6 +37,7 @@ import subprocess
 import sys
 import threading
 import time
+import unicodedata
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, urlparse
 import concurrent.futures
@@ -57,6 +58,7 @@ COOKIES = os.path.join(CONF, "youtube-cookies.txt")
 JOBS_FILE = os.path.join(CONF, "yt-jobs.json")
 SETTINGS_FILE = os.path.join(CONF, "yt-settings.json")
 META_FILE = os.path.join(CONF, "yt-meta.json")  # channel, upload date ... of each downloaded video, by file name
+PROTECTED_FILE = os.path.join(CONF, "yt-protected.json")  # links found to be copy protected: skipped, never broken
 
 # Download quality (Sortovia > YouTube > Download quality). Each is "the best up to this",
 # preferring H.264/AAC in .mp4, which every Kodi plays; 4K on YouTube is VP9/AV1 only.
@@ -148,6 +150,40 @@ def sc_explain(err):
     if re.search(r"DRM|Requested format is not available|preview|log ?in|sign ?in|HTTP Error 40[13]", err or "", re.I):
         return "SoundCloud only offers this one protected, as a preview, or to people signed in"
     return "SoundCloud: %s" % (explain(err) or "didn't give the song")
+
+
+def is_protected(url, err):
+    """Whether the place said the song itself is protected, not just gone or slow."""
+    return bool(re.search(r"\bDRM\b" + (r"|Requested format is not available|preview" if from_soundcloud(url) else ""), err or "", re.I))
+
+
+def protected():
+    """The links known to be protected, oldest first."""
+    try:
+        with open(PROTECTED_FILE, encoding="utf-8") as f:
+            found = json.load(f)
+        return found if isinstance(found, list) else []
+    except (OSError, ValueError):
+        return []
+
+
+def remember_protected(url, yes=True):
+    """Keep a protected link for later searches, or forget one that did download. Call with LOCK held."""
+    known = protected()
+    if (url in known) == yes:
+        return
+    known = known + [url] if yes else [k for k in known if k != url]
+    try:
+        with open(PROTECTED_FILE + ".tmp", "w", encoding="utf-8") as f:
+            json.dump(known[-500:], f)
+        os.replace(PROTECTED_FILE + ".tmp", PROTECTED_FILE)
+    except OSError as e:
+        log("couldn't remember what's protected: %s" % e)
+
+
+def mark_protected(rows):
+    known = set(protected())
+    return [dict(r, protected=True) if r.get("url") in known else r for r in rows]
 
 
 def quality_args(key):
@@ -490,7 +526,7 @@ def search_songs(q, n, order="best", lists=False):
     first = (direct_lists(q) if lists else []) + direct_songs(q, n=10 if n <= 20 else 50)
     songs = []
     try:
-        songs = music_search(q)[:max(n, 20)]
+        songs = music_search(q)
     except Exception as e:
         log("YouTube Music search failed (%s), using YouTube" % e)
     if not songs or n > 20:
@@ -594,7 +630,7 @@ def search(q, n, order="best"):
         try:
             res = api_search(q, order)
             if res:
-                return sort_results(res[:max(n, 20)], order)
+                return sort_results(res, order)
         except Exception as e:
             log("YouTube search API failed (%s), using yt-dlp" % e)
         return sort_results(ytdlp_search(q, n), order)
@@ -1093,8 +1129,10 @@ def run_job(job, extra=False):
                 name = publish(job["file"], PREVIEWS)
                 prune_previews(name)
             elif job.get("tags"):
-                name = publish(tag_song(job["file"], job["tags"], source_of(job)))
+                name = publish(tag_song(job["file"], job["tags"], source_of(job), job["url"]))
             else:
+                if not job.get("trailer"):
+                    tag_plain(job["file"], job.get("meta") or {})
                 name = publish(job["file"], TRAILERS if job.get("trailer") else None)
             drop_job_files(job)  # (only job.json and leftovers by now)
             with LOCK:
@@ -1102,6 +1140,7 @@ def run_job(job, extra=False):
                 job["finished"] = time.strftime("%Y-%m-%d %H:%M")  # 2.1.2: shown in its details
                 if job.get("meta"):
                     remember_meta(name, job["meta"])
+                remember_protected(job["url"], False)
             log("done: %s" % name)
             step("finished")
         except OSError as e:
@@ -1121,53 +1160,240 @@ def run_job(job, extra=False):
                 job["state"], job["error"] = "queued", ""
                 log("connection dropped, trying again (%d of 3): %s" % (job["tries"], job["url"]))
                 WAKE.set()
-            elif from_there(job["url"]):
-                job["state"], job["error"] = "copying", ""  # shown as busy while YouTube is searched, below
             elif quick_song(job):
                 job["full"], job["state"], job["error"] = True, "queued", ""
                 log("song %s: not that way (%s), now with YouTube's JavaScript and the sign-in" % (job["id"], explain(err)))
                 WAKE.set()
+            elif from_there(job["url"]) or has_next_best(job, err):
+                job["state"], job["error"] = "copying", ""  # shown as busy while the next best is searched, below
             else:
                 job["state"], job["error"] = "failed", sc_explain(err) if from_soundcloud(job["url"]) else explain(err)
                 log("failed:%s - %s" % (job["url"], job["error"]))
         save_jobs()
     if job["state"] == "copying":
-        song_elsewhere(job, "".join(err_lines).strip()[-300:])
+        song_elsewhere(job, "".join(err_lines).strip() or "ERROR: timed out: it stopped answering" * heard["hung"])
+
+
+# >>> songmatch
+OTHER_TAKES = ("live", "cover", "remix", "karaoke", "instrumental", "sped up", "slowed", "nightcore", "reverb",
+               "acoustic", "8d", "reaction", "tutorial", "lesson")
+# Uploads on SoundCloud that are some other version, unless the song asked for says so itself
+SC_TAKES = ("vip", "bootleg", "flip", "mashup", "edit", "rework", "remake", "preview", "snippet", "teaser")
+UNSPACED = re.compile(r"[\u0e00-\u0e7f\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]")  # written without spaces
+_CREDITS = re.compile(r"\s*(?:[/;,&]|\s(?:feat\.?|ft\.?|featuring|and|x|vs\.?)\s)\s*", re.I)
+_EXTRA = re.compile(r"\s*(?:[(\[][^)\]]*\b(?:remaster(?:ed)?|feat\.?|ft\.|with|version|edit|mono|stereo)\b[^)\]]*[)\]]"
+                    r"|-\s*(?:\d{4}\s*)?remaster(?:ed)?(?:\s*\d{4})?$)", re.I)
+# "- Original Mix" and a "feat. X" outside brackets, which names rarely repeat either
+_TAIL = re.compile(r"\s+-\s+(?:original(?: mix)?|radio edit|(?:album|single) version)\s*$", re.I)
+_FEAT = re.compile(r"\s+(?:feat\.|ft\.|featuring\s)\s*(?:(?!\s-\s)[^(\[])+", re.I)
+_BRACKETS = re.compile(r"\([^()]*\)|\[[^\[\]]*\]")
+_UPLOAD_WORDS = ("and", "official", "music", "video", "audio", "lyrics", "lyric", "visualizer", "visualiser", "clip", "hd",
+                 "hq", "4k", "mv", "explicit", "clean", "original", "mix", "free", "download", "out", "now", "topic")
+_LETTERS = {"\u00e6": "ae", "\u0153": "oe", "\u00f8": "o", "\u0142": "l", "\u0111": "d", "\u00f0": "d", "\u00fe": "th",
+            "\u0131": "i"}
+
+
+def bare_title(title):
+    """Without "(Remastered 2011)", "feat." and the like."""
+    return _FEAT.sub("", _TAIL.sub("", _EXTRA.sub("", title or ""))).strip() or title or ""
+
+
+def name_words(text):
+    """The words to compare by: no accents, apostrophes or signs, and A$AP, P!nk and M.I.A. as they are said."""
+    text = unicodedata.normalize("NFKD", (text or "").casefold())
+    text = unicodedata.normalize("NFC", re.sub(r"[\u0300-\u036f]", "", text))
+    text = "".join(_LETTERS.get(c, c) for c in text)
+    text = re.sub(r"['\u2019\u2018`]", "", text).replace("&", " and ")
+    text = re.sub(r"\$(?=[a-z])|(?<=[a-z])\$", "s", text)
+    text = re.sub(r"(?<=[a-z])!(?=[a-z])", "i", text)
+    text = re.sub(r"(?<=[a-z])0(?=[a-z])", "o", text)
+    text = re.sub(r"\b(?:[^\W\d_]\.){2,}", lambda m: m.group().replace(".", "") + " ", text)
+    return ["part" if w == "pt" else w for w in re.findall(r"[^\W_]+", text)]
+
+
+def found_words(text, wanted):
+    """Which of these words the text has, also when it joins or splits them ("Tape Cut", "tapecut")."""
+    have = name_words(text)
+    single, whole = set(have), " ".join(have)
+    joined = set("".join(have[i:i + n]) for n in (2, 3) for i in range(len(have) - n + 1))
+    got = [w in single or w in joined or bool(UNSPACED.search(w)) and w in whole for w in wanted]
+    for n in (2, 3):
+        for i in range(len(wanted) - n + 1):
+            if "".join(wanted[i:i + n]) in single:
+                got[i:i + n] = [True] * n
+    return got
+
+
+def holds(text, wanted):
+    """The text has every word of the name. "and" may be missing."""
+    every = name_words(wanted)
+    every = [w for w in every if w not in ("and", "n")] or every
+    return bool(every) and all(found_words(text, every))
+
+
+def longer_title(text, song, channel=""):
+    """The title found says more than the song's: "Run Into The Light" for "Into Light". What's in brackets, the
+    artists and "Official Video" don't count."""
+    bare = lambda s: _BRACKETS.sub(" ", bare_title(s)).strip() or s or ""
+    title = bare(song.get("title"))
+    known = "%s %s %s" % (song.get("title") or "", song.get("artist") or "", channel)
+    parts = [p for p in re.split(r"\s[-\u2013\u2014|~]\s|:\s|\|", bare(text)) if holds(p, title)] or [bare(text)]
+    for part in parts:
+        extra = [w for w in name_words(part) if w not in _UPLOAD_WORDS]
+        if all(found_words(known, extra)):
+            return False
+    return True
+
+
+def artists_of(credit):
+    """Each artist of "A, B & C" once, in order."""
+    out, seen = [], set()
+    for name in _CREDITS.split(credit or ""):
+        if name.strip() and name.strip().lower() not in seen:
+            seen.add(name.strip().lower())
+            out.append(name.strip())
+    return out
+
+
+def _edits(a, b):
+    """How many letters differ between two words."""
+    row = list(range(len(b) + 1))
+    for i, x in enumerate(a):
+        last, row[0] = row[0], i + 1
+        for j, y in enumerate(b):
+            last, row[j + 1] = row[j + 1], min(row[j + 1] + 1, row[j] + 1, last + (x != y))
+    return row[-1]
+
+
+def _misspelled(name, other):
+    """Two joined names that differ by a letter, or by two in a long one. Numbers have to be the same."""
+    most = 2 if len(name) >= 12 else 1 if len(name) >= 6 else 0
+    return bool(most) and abs(len(name) - len(other)) <= most and _edits(name, other) <= most \
+        and re.findall(r"\d", name) == re.findall(r"\d", other)
+
+
+def _halves(name):
+    """"Capone" and "Noreaga" of "Capone-N-Noreaga"."""
+    parts = re.split(r"[\s-]+['\u2019]?n['\u2019]?[\s-]+", name, flags=re.I)
+    return [p for p in parts if len(p) >= 4] if len(parts) > 1 else []
+
+
+def credited(text, credit):
+    """2: the text names one of the artists. 1: nearly, half of a "-N-" name or a misspelling. 0: none of them."""
+    names = artists_of(credit)
+    if any(holds(text, re.sub(r"(?i)^the\s+(?=\S)", "", n)) for n in names):
+        return 2
+    have = name_words(text)
+    for name in names:
+        if any(holds(text, half) for half in _halves(name)):
+            return 1
+        size, plain = len(name_words(name)), "".join(name_words(name))
+        if any(_misspelled(plain, "".join(have[i:i + n])) for n in range(max(1, size - 1), size + 2)
+               for i in range(len(have) - n + 1)):
+            return 1
+    return 0
+
+
+def other_take(text, song, takes=OTHER_TAKES):
+    """A live, cover, remix... that wasn't asked for."""
+    said = " %s " % " ".join(name_words(text))
+    asked = " %s " % " ".join(name_words("%s %s" % (song.get("title") or "", song.get("artist") or "")))
+    return any(" %s " % w in said and " %s " % w not in asked for w in takes)
+
+
+def song_queries(song, title=""):
+    """What to search for, exact first: every artist (three at most) and the title, then the first two one by one,
+    then the title alone when the length can tell it apart."""
+    title, names = title or bare_title(song.get("title")), artists_of(song.get("artist"))
+    asked = [" ".join(names[:3])] + names[:2] + ([""] if song.get("length") or not names else [])
+    out = []
+    for who in asked:
+        q = ("%s %s" % (who, title)).strip()
+        if q and q not in out:
+            out.append(q)
+    return out
+# <<< songmatch
+
+
+def own_account(channel, song):
+    """SoundCloud: the artist's own account. A stranger's upload may be a cover, so it's never taken unasked."""
+    return name_words(channel) in [name_words(a) for a in artists_of(song.get("artist"))]
+
+
+def same_song(video, song):
+    """Surely this song: its title, artist and length, and not a live take or the like. As the add-on's pick_youtube."""
+    name, channel = video.get("title") or "", video.get("channel") or ""
+    by = credited("%s %s" % (name, channel), song.get("artist"))
+    if not by or not holds(name, bare_title(song.get("title"))) or other_take(name, song) or longer_title(name, song, channel) \
+            or from_soundcloud(video.get("url")) and (other_take(name, song, SC_TAKES) or not own_account(channel, song)):
+        return False
+    if video.get("duration") and song.get("length"):
+        return abs(video["duration"] - song["length"]) <= (7 if by == 2 else 3)
+    return by == 2 and channel.endswith("- Topic")
+
+
+def playlist_name(theirs, credit):
+    """An album artist from elsewhere, spelled as the playlist does: "Capone-N-Noreaga", not "Capone"."""
+    said = "".join(name_words(theirs))
+    if not said or said == "".join(name_words(credit)):
+        return credit if said else ""
+    for name in artists_of(credit):
+        plain = "".join(name_words(name))
+        if said == plain or _misspelled(plain, said) or said in ["".join(name_words(h)) for h in _halves(name)]:
+            return name
+    return theirs
+
+
+NEXT_MOST = 6  # how many versions of a song are tried before it's failed
+NOT_THE_SONG = re.compile(r"No space left|not a bot|Sign in to confirm", re.I)  # another version wouldn't help
+
+
+def has_next_best(job, err):
+    """A song with a title and a length can be looked for again; anything else just fails."""
+    tags = job.get("tags") or {}
+    return bool(tags.get("title") and tags.get("length")) and not NOT_THE_SONG.search(err)
 
 
 def song_elsewhere(job, err):
-    """A song the other place couldn't give after all: the same song from YouTube Music, else it's failed."""
-    log("%s couldn't give %s: %s" % (SONGS_FROM.NAME, job.get("title") or job["url"], err))
+    """A song its place couldn't give after all: the next best version not tried yet, else it's failed."""
+    log("%s couldn't give %s: %s" % (source_of(job), job.get("title") or job["url"], err[-300:]))
     tags, hit = job.get("tags") or {}, None
-    length = int(tags.get("length") or 0)
-    if tags.get("title") and length:
-        try:
-            artist = (tags.get("artist") or "").split(",")[0]
-            for v in music_search("%s %s" % (artist, tags["title"])):
-                if plain_name(v["title"]) == plain_name(tags["title"]) and abs((v.get("duration") or 0) - length) <= 7 \
-                        and plain_name(artist) in plain_name(v.get("channel")):
-                    hit = v
-                    break
-        except Exception as e:
-            log("YouTube Music search failed: %s" % e)
-        if not hit:  # SoundCloud, last: the same name, artist and length
+    with LOCK:
+        tried = job["tried"] = [u for u in job.get("tried") or [] if u != job["url"]] + [job["url"]]
+        if is_protected(job["url"], err):
+            remember_protected(job["url"])
+        skip = set(tried + protected())
+    places = [("YouTube Music", music_search), ("SoundCloud", soundcloud_search)]  # SoundCloud last
+    if SONGS_FROM and not any(from_there(u) for u in tried):  # once it has failed there, not again
+        places.insert(0, (SONGS_FROM.NAME, direct_songs))
+    if tags.get("title") and int(tags.get("length") or 0) and len(tried) <= NEXT_MOST:
+        for name, search in places:
             try:
-                for v in soundcloud_search("%s %s" % (artist, tags["title"])):
-                    if plain_name(v["title"]) == plain_name(tags["title"]) and abs(v["duration"] - length) <= 7 \
-                            and plain_name(artist) in plain_name(v["channel"]):
-                        hit = v
+                for q in song_queries(tags):
+                    hit = hit or next((v for v in search(q) if v["url"] not in skip and same_song(v, tags)), None)
+                    if hit:
                         break
             except Exception as e:
-                log("SoundCloud search failed: %s" % e)
+                log("%s search failed: %s" % (name, e))
+            if hit:
+                break
     with LOCK:
         if job["state"] != "copying":  # removed or paused meanwhile
             pass
         elif hit:
             drop_job_files(job)
-            job.update(url=hit["url"], quality=settings()["song"], state="queued", pct=0.0, file="", error="", tries=0)
-            log("taking it from %s instead: %s" % ("SoundCloud" if from_soundcloud(hit["url"]) else "YouTube Music", hit["url"]))
+            quality = settings().get("direct" if from_there(hit["url"]) else "song")
+            job.pop("full", None)
+            job.update(url=hit["url"], quality="" if from_soundcloud(hit["url"]) else quality, state="queued", pct=0.0,
+                       file="", error="", tries=0)
+            log("taking it from %s instead: %s" % (source_of(job), hit["url"]))
         else:
-            job["state"], job["error"] = "failed", re.sub(r"^ERROR: ", "", err) or "%s didn't give the song" % SONGS_FROM.NAME
+            if from_there(job["url"]):
+                why = re.sub(r"^ERROR: ", "", err[-300:]) or "%s didn't give the song" % SONGS_FROM.NAME
+            else:
+                why = sc_explain(err) if from_soundcloud(job["url"]) else explain(err)
+            job["state"], job["error"] = "failed", why
+            log("failed:%s - %s" % (job["url"], why))
         save_jobs()
     WAKE.set()
 
@@ -1177,28 +1403,195 @@ def plain_name(s):
     return re.sub(r"[\W_]+", "", re.sub(r"\s*[(\[].*?[)\]]|\s-\s.*$", "", (s or "").lower()))
 
 
-def song_lyrics(tags):
-    """The words of the song from LRCLIB (free, no key), without timing marks; "" when it isn't surely the same song."""
-    artist, title = (tags.get("artist") or "").split(",")[0].strip(), tags.get("title") or ""
-    url = "https://lrclib.net/api/search?" + urllib.parse.urlencode({"track_name": title, "artist_name": artist})
+# The same code as the add-on's lyrics.py (a test holds them together)
+# >>> lyrics
+LYRICS_URL = "https://lrclib.net/api/search?"
+LYRICS_SLACK = 3  # seconds two lengths of one song may differ: timed words have to fit the file
+
+
+def lyrics_title(title):
+    """A title to compare by. A remix or VIP stays another song; guests, "Official Video" and "Remastered" don't."""
+    text = re.sub(r"(?i)[(\[]\s*(?:feat\.?|ft\.?|featuring|with|official|remaster)[^)\]]*[)\]]", " ", title or "")
+    text = re.sub(r"(?i)\s(?:-\s[^-]*remaster.*|(?:feat\.|ft\.|featuring)\s.*)$", "", text)
+    return "".join(re.findall(r"\w+", text.lower()))
+
+
+def lyrics_artist(ours, theirs):
+    """Their credit names our first artist, or is how ours begins."""
+    a, b = (" %s " % " ".join(re.findall(r"\w+", (x or "").lower())) for x in (ours, theirs))
+    return bool(a.strip() and b.strip()) and (a in b or a.startswith(b))
+
+
+def find_lyrics(artists, title, length):
+    """The words, with their [mm:ss.xx] times when LRCLIB has them, else plain. artists: the names as a list, or
+    the one credit. "" unless artist, title and length all fit, and on any failure."""
     try:
-        with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"}), timeout=15) as r:
-            rows = json.loads(r.read(4 << 20).decode("utf-8", "replace"))
-        length = int(tags.get("length") or 0)
-        for row in rows if isinstance(rows, list) else []:
-            if row.get("plainLyrics") and plain_name(title) and plain_name(row.get("trackName")) == plain_name(title) \
-                    and plain_name(row.get("artistName")) == plain_name(artist) \
-                    and (not length or not row.get("duration") or abs(row["duration"] - length) <= 10):
-                return re.sub(r"(?m)^(?:\[\d+:\d+(?:\.\d+)?\]\s*)+", "", row["plainLyrics"]).strip()[:20000]
+        first, length = (artists or [""])[0], float(length or 0)
+        want = lyrics_title(title)
+        if not (first and want and length):
+            return ""
+        rows = []
+        # A credit that wasn't a list is searched as it is, then by what is before its comma
+        for who in [first] + ([first.split(",")[0]] if "," in first else []):
+            url = LYRICS_URL + urllib.parse.urlencode({"track_name": title, "artist_name": who})
+            req = urllib.request.Request(url, headers={"User-Agent": "Sortovia"})
+            with urllib.request.urlopen(req, timeout=15) as r:
+                got = json.loads(r.read(4 << 20).decode("utf-8", "replace"))
+            rows = [x for x in (got if isinstance(got, list) else [])
+                    if lyrics_title(x.get("trackName")) == want and lyrics_artist(who, x.get("artistName"))
+                    and x.get("duration") and abs(x["duration"] - length) <= LYRICS_SLACK]
+            if rows:
+                break
+        rows.sort(key=lambda x: (not x.get("syncedLyrics"), abs(x["duration"] - length)))
+        for row in rows:
+            words = (row.get("syncedLyrics") or row.get("plainLyrics") or "").strip()
+            if words:
+                return words[:30000]
+    except Exception:
+        pass
+    return ""
+# <<< lyrics
+
+
+_JOINERS = ("and", "n", "feat", "ft", "featuring", "x", "vs", "with")
+
+
+def artist_list(tags, *others):
+    """Each artist by name, from the first list that says just what tags["artist"] says (the playlist's words win);
+    [] when there's none. A credit is never cut at its commas: "Tyler, The Creator" is one name."""
+    credit = name_words(tags.get("artist"))
+    for names in (tags.get("artists"),) + others:
+        if not isinstance(names, list):
+            continue
+        left, found = list(credit), []
+        names = [n.strip() for n in names if isinstance(n, str) and n.strip()]
+        for name in sorted(names, key=len, reverse=True):
+            words = name_words(name)
+            at = next((i for i in range(len(left) - len(words) + 1) if left[i:i + len(words)] == words), None)
+            if not words or at is None:
+                break
+            found.append((at, name))
+            left[at:at + len(words)] = [None] * len(words)
+        else:
+            if found and all(w is None or w in _JOINERS for w in left):
+                return [name for _, name in sorted(found)]
+    return []
+
+
+def shown_artist(names):
+    """"A, B & C"."""
+    return " & ".join(x for x in (", ".join(names[:-1]), names[-1]) if x)
+
+
+def write_tags(path, fields):
+    """With mutagen, which keeps what's there and can give a field several values (ffmpeg can't): each artist by
+    itself, MP3 as ID3v2.4. Only fields with a value are written. False when mutagen isn't there."""
+    try:
+        import mutagen
+        from mutagen import flac, id3, mp4, oggopus
+    except ImportError:
+        return False
+    ext = os.path.splitext(path)[1].lower()
+    cover, kind = b"", ""
+    if fields.get("cover"):
+        with open(fields["cover"], "rb") as f:
+            cover = f.read()
+        kind = "image/png" if cover[:4] == b"\x89PNG" else "image/jpeg"
+    get = lambda k: str(fields.get(k) or "")
+    names, album_by, words = fields.get("artists") or [], get("albumartist"), get("lyrics")
+    if ext == ".mp3":
+        try:
+            tag = id3.ID3(path)
+        except id3.ID3NoHeaderError:
+            tag = id3.ID3()
+        for frame, key in (("TPE1", "artist"), ("TPE2", "albumartist"), ("TIT2", "title"), ("TALB", "album"),
+                           ("TDRC", "date"), ("TRCK", "track"), ("TPOS", "disc"), ("TSRC", "isrc")):
+            if get(key):
+                tag.setall(frame, [getattr(id3, frame)(encoding=3, text=[get(key)])])
+        for desc, value in (("ARTISTS", names), ("ALBUMARTISTS", [album_by] if album_by else [])):
+            if value:
+                tag.setall("TXXX:" + desc, [id3.TXXX(encoding=3, desc=desc, text=value)])
+        if get("comment"):  # ffmpeg's is a TXXX:comment, which Kodi doesn't read
+            tag.delall("TXXX:comment")
+            tag.delall("COMM")
+            tag.add(id3.COMM(encoding=3, lang="eng", desc="", text=[get("comment")]))
+        if get("url"):
+            tag.setall("WOAS", [id3.WOAS(url=get("url"))])
+        if words:
+            for extra in [x for x in tag.getall("TXXX") if x.desc.lower() == "lyrics"]:
+                tag.delall(extra.HashKey)
+            tag.setall("USLT", [id3.USLT(encoding=3, lang="eng", desc="", text=words)])
+        if cover:
+            tag.setall("APIC", [id3.APIC(encoding=3, mime=kind, type=3, desc="", data=cover)])
+        tag.save(path, v2_version=4)
+        return True
+    f = {".flac": flac.FLAC, ".opus": oggopus.OggOpus, ".m4a": mp4.MP4}.get(ext)
+    if not f:
+        return False
+    f = f(path)
+    if f.tags is None:
+        f.add_tags()
+    if ext == ".m4a":
+        for atom, key in (("\xa9ART", "artist"), ("aART", "albumartist"), ("\xa9nam", "title"), ("\xa9alb", "album"),
+                          ("\xa9day", "date"), ("\xa9cmt", "comment"), ("\xa9lyr", "lyrics")):
+            if get(key):
+                f.tags[atom] = [get(key)]
+        for atom, key in (("trkn", "track"), ("disk", "disc")):
+            if get(key).isdigit():
+                f.tags[atom] = [(int(get(key)), 0)]
+        for name, value in (("ARTISTS", names), ("ALBUMARTISTS", [album_by] if album_by else []),
+                            ("ISRC", [get("isrc")] if get("isrc") else []), ("URL", [get("url")] if get("url") else [])):
+            if value:
+                f.tags["----:com.apple.iTunes:" + name] = [mp4.MP4FreeForm(x.encode("utf-8")) for x in value]
+        if cover:
+            f.tags["covr"] = [mp4.MP4Cover(cover, imageformat=14 if kind == "image/png" else 13)]
+    else:
+        for name, key in (("artist", "artist"), ("albumartist", "albumartist"), ("title", "title"), ("album", "album"),
+                          ("date", "date"), ("tracknumber", "track"), ("discnumber", "disc"), ("isrc", "isrc"),
+                          ("comment", "comment"), ("website", "url"), ("lyrics", "lyrics")):
+            if get(key):
+                f.tags[name] = [get(key)]
+        for name, value in (("artists", names), ("albumartists", [album_by] if album_by else [])):
+            if value:
+                f.tags[name] = value
+        if "album_artist" in f.tags:  # ffmpeg's spelling, which would linger beside ALBUMARTIST
+            del f.tags["album_artist"]
+        if cover:
+            picture = flac.Picture()
+            picture.data, picture.mime, picture.type = cover, kind, 3
+            if ext == ".flac":
+                f.clear_pictures()
+                f.add_picture(picture)
+            else:
+                f.tags["metadata_block_picture"] = [base64.b64encode(picture.write()).decode("ascii")]
+    f.save()
+    return True
+
+
+def song_length(path, tags):
+    """Seconds, from the file itself: timed lyrics have to fit what was downloaded."""
+    try:
+        import mutagen
+        return mutagen.File(path).info.length
+    except Exception:
+        return tags.get("length") or 0
+
+
+def song_lyrics(path, names, tags):
+    """Words for a new download. Never fails it."""
+    try:
+        return find_lyrics(names or [tags.get("artist") or ""], tags.get("title") or "", song_length(path, tags))
     except Exception as e:
         log("song lyrics: %s" % e)
-    return ""
+        return ""
 
 
 def song_details(tags):
     """tags with the album, year, track number and cover filled in from Deezer's open catalogue (no key) where
     the playlist didn't have them. Only from the same song; tags unchanged when there's none."""
-    if tags.get("cover") and tags.get("year"):
+    names = artist_list(tags)
+    several = re.search(r"[,;&]", tags.get("artist") or "")
+    if tags.get("cover") and tags.get("year") and (names or not several):
         return tags
     plain = plain_name
 
@@ -1210,21 +1603,25 @@ def song_details(tags):
         isrc, length = str(tags.get("isrc") or ""), int(tags.get("length") or 0)
         found = ask("track/isrc:" + isrc) if re.match(r"[A-Z0-9]{12}$", isrc) else {}
         if not found.get("id"):
-            artist = (tags.get("artist") or "").split(",")[0].strip()
-            words = 'artist:"%s" track:"%s"' % tuple(x.replace('"', "") for x in (
+            artist = (names[0] if names else (tags.get("artist") or "").split(",")[0]).strip()  # to search with
+            words ='artist:"%s" track:"%s"' % tuple(x.replace('"', "") for x in (
                 artist, re.sub(r"\s*[(\[].*?[)\]]", "", tags.get("title") or "")))
             for t in ask("search?limit=10&q=" + urllib.parse.quote(words)).get("data") or []:
                 if plain(t.get("title")) == plain(tags.get("title")) and plain((t.get("artist") or {}).get("name")) == plain(artist) \
                         and (not length or abs((t.get("duration") or 0) - length) <= 10):
                     found = ask("track/%d" % t["id"])
                     break
+        theirs = artist_list(tags, [c.get("name") for c in found.get("contributors") or []])
+        if theirs:
+            tags = dict(tags, artists=theirs)
         album = found.get("album") or {}
         if not album.get("title") or tags.get("album") and plain(tags["album"]) != plain(album["title"]):
             return tags
-        if "," in (tags.get("artist") or "") and album.get("id"):  # with guests: it may be on someone else's album
+        if several and album.get("id"):  # with guests: it may be on someone else's album
             tags = dict({"albumartist": (ask("album/%d" % album["id"]).get("artist") or {}).get("name")}, **tags)
-        return dict({"album": album["title"], "year": (found.get("release_date") or "")[:4], "track": found.get("track_position"),
-                     "cover": album.get("cover_xl")}, **dict((k, v) for k, v in tags.items() if v))
+        date = found.get("release_date") or ""
+        return dict({"album": album["title"], "year": date[:4], "date": date, "track": found.get("track_position"),
+                     "disc": found.get("disk_number"), "cover": album.get("cover_xl")}, **dict((k, v) for k, v in tags.items() if v))
     except Exception as e:
         log("song details: %s" % e)
         return tags
@@ -1251,40 +1648,74 @@ def fetch_cover(url, folder):
 
 def album_artist(tags):
     """Whose album the song is on: Kodi lists an album whose songs don't say, and have guests, under Various Artists."""
-    if not tags.get("album"):
+    names, credit, theirs = artist_list(tags), tags.get("artist") or "", tags.get("albumartist") or ""
+    if not (tags.get("album") or len(names) > 1):
         return ""
-    return tags.get("albumartist") or re.split(r"\s*(?:[/;,]|\s(?:feat\.?|ft\.?|featuring)\s)\s*", tags.get("artist") or "", flags=re.I)[0].strip()
+    if re.match(r"(?i)(various( artists)?|va)$", theirs):
+        return theirs
+    said = playlist_name(theirs, credit) if theirs else ""
+    # Someone the song's own artists don't name doesn't get it: the playlist's artist does
+    if said and said in (names or artists_of(credit) + [credit]):
+        return said
+    return names[0] if names else re.split(r"\s*(?:;|\s(?:feat\.?|ft\.?|featuring)\s)\s*", credit, flags=re.I)[0].strip()
 
 
-def tag_song(path, tags, source="YouTube"):
+def tag_song(path, tags, source="YouTube", url=""):
     """A song's sound, named "Artist - Title" and tagged. Auto move takes it from Download/YouTube to the Xbox's
     music by these tags. The comment says where it came from, so a better copy may replace it."""
     safe = lambda s: re.sub(r'[\\/:*?"<>|]+', "_", (s or "").strip()).strip(". ")[:80]
     tags = song_details(tags)
-    artist, title, album = tags.get("artist") or "", tags.get("title") or "", tags.get("album") or ""
+    names = artist_list(tags)
+    artist = shown_artist(names) if names else tags.get("artist") or ""
+    title, album = tags.get("title") or "", tags.get("album") or ""
     stem, ext = os.path.splitext(path)
-    name = " - ".join(x for x in (safe(artist.split(",")[0]), safe(title)) if x) or os.path.basename(stem)
+    name = " - ".join(x for x in (safe(names[0] if names else artist), safe(title)) if x) or os.path.basename(stem)
     new = os.path.join(os.path.dirname(path), name + ext)
-    cover = fetch_cover(tags.get("cover"), os.path.dirname(path)) if ext.lower() in (".m4a", ".mp3", ".flac") else None
+    cover = fetch_cover(tags.get("cover"), os.path.dirname(path)) if ext.lower() in (".m4a", ".mp3", ".flac", ".opus") else None
     start = [ffmpeg() or "ffmpeg", "-y", "-loglevel", "error", "-i", path]
-    art = ["-i", cover, "-map", "0:a", "-map", "1:v", "-disposition:v:0", "attached_pic"] if cover else ["-map", "0"]
+    in_file = cover and ext.lower() != ".opus"  # ffmpeg can't put a picture in Opus
+    art = ["-i", cover, "-map", "0:a", "-map", "1:v", "-disposition:v:0", "attached_pic"] if in_file else ["-map", "0"]
     cmd = ["-c", "copy"]
-    for key, value in (("artist", artist), ("title", title), ("album", album), ("album_artist", album_artist(tags)), ("date", tags.get("year")),
-                       ("track", tags.get("track")), ("lyrics", song_lyrics(tags) if tags.get("lyrics") is True else ""),
-                       ("comment", "Sortovia: from " + source + (" (closest match)" if tags.get("closest") else ""))):
+    date = str(tags.get("date") or "")
+    fields = {"artist": artist, "title": title, "album": album, "albumartist": album_artist(tags),
+              "date": date if date.startswith(str(tags.get("year") or "-")) else tags.get("year"),
+              "track": tags.get("track"),
+              "comment": "Sortovia: from " + source + (" (closest match)" if tags.get("closest") else "")}
+    for key, value in (("artist", artist), ("title", title), ("album", album), ("album_artist", fields["albumartist"]),
+                       ("date", fields["date"]), ("track", fields["track"]), ("comment", fields["comment"])):
         if value:
             # Opus keeps its tags with the sound, not with the file: written to the file, the video's own would stay
             cmd += ["-metadata:s:a:0" if ext.lower() == ".opus" else "-metadata", "%s=%s" % (key, value)]
     out = os.path.join(os.path.dirname(path), "tagged" + ext)
     run = lambda maps: subprocess.run(start + maps + cmd + [out], capture_output=True, timeout=300).returncode == 0
-    done = run(art) or bool(cover) and run(["-map", "0"])
-    if cover:
-        os.remove(cover)
+    done = run(art) or bool(in_file) and run(["-map", "0"])
     if done:
         os.replace(out, path)  # (else it goes in untagged: still the song)
+    add_tags(path, dict(fields, artists=names, isrc=tags.get("isrc"), disc=tags.get("disc"), url=url, cover=cover,
+                        lyrics=song_lyrics(path, names, tags)))
+    if cover:
+        os.remove(cover)
     # Renamed, never "write the new name, delete the old": on the phone "LYK" and "Lyk" are one file, the song itself
     os.replace(path, new)
     return new
+
+
+def add_tags(path, fields):
+    """write_tags, where a failure leaves the song as it was."""
+    try:
+        if not write_tags(path, fields):
+            log("tags: no mutagen here, so no artist list or lyrics")
+    except Exception as e:
+        log("tags: %s" % e)
+
+
+def tag_plain(path, meta):
+    """A sound download nobody gave tags for: YouTube Music's own list of artists and the words, when it says."""
+    title, listed = meta.get("track"), meta.get("artists")
+    if os.path.splitext(path)[1].lower() not in (".mp3", ".m4a", ".flac", ".opus") or not (title and listed):
+        return
+    add_tags(path, {"artist": shown_artist(listed), "artists": listed, "title": title, "album": meta.get("album"),
+                    "url": meta.get("webpage_url"), "lyrics": song_lyrics(path, listed, {"title": title})})
 
 
 PUBLISH = threading.Lock()  # one at a time: two songs of the same name must not pick the same free file name
@@ -1450,7 +1881,8 @@ def worker():
 
 # ---------- what's known about each video (channel, upload date, series) ----------
 META_FIELDS = ["id", "webpage_url", "title", "uploader", "channel", "channel_url", "uploader_url", "upload_date",
-               "playlist_title", "playlist_id", "playlist_index", "playlist_count", "categories", "duration"]
+               "playlist_title", "playlist_id", "playlist_index", "playlist_count", "categories", "duration",
+               "artists", "track", "album"]
 META = {}
 META_STATE = {"busy": False, "left": 0, "done": 0, "failed": 0}
 
@@ -2506,7 +2938,7 @@ def mp3_convert(src, out, tags, rate):
     with open(src, "rb") as f:
         ogg = f.read(4) == b"OggS"  # Opus and Ogg keep their tags with the sound
     cmd = [ffmpeg() or "ffmpeg", "-y", "-loglevel", "error", "-i", src, "-map", "0:a:0", "-map", "0:v?", "-c:v", "copy",
-           "-c:a", "libmp3lame", "-b:a", "%dk" % rate, "-id3v2_version", "3", "-map_metadata", "0:s:a:0" if ogg else "0"]
+           "-c:a", "libmp3lame", "-b:a", "%dk" % rate, "-id3v2_version", "4","-map_metadata", "0:s:a:0" if ogg else "0"]
     for frame, field, old in (("TKEY", "key", ("INITIALKEY", "KEY")), ("TBPM", "bpm", ("BPM", "TEMPO")),
                               ("EnergyLevel", "energy", ("ENERGYLEVEL", "ENERGY"))):
         if tags.get(field):
@@ -2516,6 +2948,30 @@ def mp3_convert(src, out, tags, rate):
     r = subprocess.run(cmd + ["-f", "mp3", out], capture_output=True, timeout=600)
     if r.returncode or not os.path.exists(out) or not os.path.getsize(out):
         raise OSError("couldn't convert it: %s" % r.stderr.decode("utf-8", "replace").strip()[-200:])
+    add_tags(out, lists_of(src))
+
+
+def lists_of(path):
+    """What ffmpeg can't carry across: every artist by itself, and the words where players look for them."""
+    try:
+        import mutagen
+        tags = mutagen.File(path).tags
+    except Exception:
+        return {}
+
+    def get(*keys):
+        for key in keys:
+            try:
+                value = tags.get(key) if tags else None
+            except ValueError:  # not a name this kind of file can have
+                continue
+            if value:
+                return [x.decode("utf-8", "replace") if isinstance(x, bytes) else str(x) for x in value]
+        return []
+    return {"artists": get("artists", "----:com.apple.iTunes:ARTISTS"),
+            "albumartist": (get("albumartists", "----:com.apple.iTunes:ALBUMARTISTS") or [""])[0],
+            "lyrics": (get("lyrics", "unsyncedlyrics", "\xa9lyr") or [""])[0],
+            "comment": (get("comment", "\xa9cmt") or [""])[0]}
 
 
 def mp3_make(b):
@@ -2787,15 +3243,15 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 where = q.get("where", [""])[0]
                 if where == "direct":  # the other place only: [] when it isn't there
-                    return self._send({"results": direct_songs(q.get("q", [""])[0], strict=True)})
+                    return self._send({"results": mark_protected(direct_songs(q.get("q", [""])[0], strict=True))})
                 if where == "soundcloud":  # the mark tells the add-on this app has it
-                    return self._send({"results": soundcloud_search(q.get("q", [""])[0]), "soundcloud": True})
+                    return self._send({"results": mark_protected(soundcloud_search(q.get("q", [""])[0])), "soundcloud": True})
                 if where == "open":  # one of its artists or albums
                     return self._send(open_there(q.get("q", [""])[0]))
                 args = q.get("q", [""])[0], min(int(q.get("n", ["15"])[0]), 40), q.get("order", ["best"])[0]
                 lists = q.get("lists", [""])[0] == "1"
                 res = search_songs(*args, lists=lists) if where == "songs" else search_all(*args, lists=lists) if where == "all" else search(*args)
-                return self._send({"results": res, "orders": ORDERS, "note": DIRECT_NOTE["text"] if where == "songs" else ""})
+                return self._send({"results": mark_protected(res), "orders": ORDERS, "note": DIRECT_NOTE["text"] if where == "songs" else ""})
             except Exception as e:
                 return self._send({"error": str(e)}, 502)
         if u.path == "/yt/torrents":

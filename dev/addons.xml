@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <addons>
-<addon id="script.kodisorter" name="Sortovia" version="2.28.7" provider-name="akaguyver">
+<addon id="script.kodisorter" name="Sortovia" version="2.29.0" provider-name="akaguyver">
   <requires>
     <import addon="xbmc.python" version="3.0.0"/>
   </requires>
@@ -18,7 +18,11 @@
       </item>
       <item library="context_playlist.py">
         <label>32092</label>
-        <visible>String.IsEqual(ListItem.DBTYPE,song) | String.IsEqual(ListItem.DBTYPE,album)</visible>
+        <visible>String.IsEqual(ListItem.DBTYPE,song) | String.IsEqual(ListItem.DBTYPE,album) | String.IsEqual(ListItem.DBTYPE,artist) | [Window.IsActive(music) + [ListItem.IsFolder | !String.IsEmpty(ListItem.FileExtension)] + !ListItem.IsParentFolder + !String.StartsWith(ListItem.FolderPath,plugin://) + !String.StartsWith(ListItem.FolderPath,addons://)]</visible>
+      </item>
+      <item library="context_lyrics.py">
+        <label>32096</label>
+        <visible>String.IsEqual(ListItem.DBTYPE,song) | String.IsEqual(ListItem.DBTYPE,album) | String.IsEqual(ListItem.DBTYPE,artist)</visible>
       </item>
       <item library="context_youtube.py">
         <label>32093</label>

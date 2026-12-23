@@ -2,6 +2,20 @@
 
 Newest first. Each line says what the update changed for you.
 
+## 2.29 – The right song for your playlists, and lyrics
+
+- **2.29.0** (update the Sortovia Helper app and its Python part too)
+  - New: Lyrics. New downloads get them saved into the song, timed for singing along when LRCLIB has that. For songs you already have, hold one (or an album or artist) and choose "Get lyrics (Sortovia)", or use Tidy music > Get lyrics for the whole library. It can be undone.
+  - New: Hold a song, album, artist or folder in Kodi's music screens to add it to a playlist.
+  - New: "Get this playlist" lets you choose: best place for each song, YouTube only, YouTube Music only, SoundCloud only, TIDAL only, torrents only, no torrents, or just show me the results.
+  - New: If a song is nowhere, you're shown where its artist has music.
+  - Changed: A playlist song is searched by its artists and title together, and a result must have the title's words. Misspelled artist names are forgiven, and the song keeps your playlist's artist names.
+  - Changed: Pressing X on a playlist song also lists YouTube, YouTube Music and SoundCloud versions. If a download fails or is protected, the next best one is taken.
+  - Changed: Torrents show how many are sharing them, and ones with few or none no longer come first.
+  - Changed: New songs list each artist separately, so a song by three artists shows under all three, and carry fuller details (album, date, track number).
+  - Fixed: A long list of results could stop before its last row.
+  - Fixed: A playlist's song count didn't say when a song was listed twice.
+
 ## 2.28 – Listen first, and tidy in the background
 
 - **2.28.7** (update the Sortovia Helper app's Python part too)
