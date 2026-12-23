@@ -105,7 +105,49 @@ AT_ONCE_MOST = 6
 
 def place_of(job):
     """Which place's limit a download counts for (the keys of quality_groups)."""
-    return "direct" if from_there(job["url"]) else "song" if job.get("tags") else "quality"
+    return "direct" if from_there(job["url"]) else "song" if job.get("tags") or from_soundcloud(job["url"]) else "quality"
+
+
+# SoundCloud, the last place looked for a song: yt-dlp's own support, no account
+SC_TRACK_RE = re.compile(r"https://(?:(?:www|m)\.)?soundcloud\.com/(?!discover/)[\w-]+/(?!sets(?:/|$))[\w-]+")
+
+
+def from_soundcloud(url):
+    return bool(re.match(r"https://(?:(?:www|m)\.)?soundcloud\.com/", url or ""))
+
+
+def source_of(job):
+    """The place's name, for the file's source comment."""
+    if from_there(job["url"]):
+        return SONGS_FROM.NAME
+    return "SoundCloud" if from_soundcloud(job["url"]) else "YouTube"
+
+
+def soundcloud_rows(entries):
+    """Search results as the add-on takes them. Sets, and anything as short as a preview, are left out."""
+    out = []
+    for e in entries or []:
+        url = e.get("webpage_url") or e.get("url") or ""
+        secs = int(e.get("duration") or 0)
+        if SC_TRACK_RE.match(url) and secs >= 45:
+            out.append({"id": str(e.get("id") or url), "url": url, "title": e.get("title") or "?", "duration": secs,
+                        "channel": e.get("uploader") or "", "source": "soundcloud"})
+    return out
+
+
+def soundcloud_search(q, n=8):
+    cmd = base_cmd(True) + ["--flat-playlist", "-J", "scsearch%d:%s" % (n, q)]
+    p = subprocess.run(cmd, capture_output=True, text=True, timeout=90)
+    if p.returncode != 0:
+        raise RuntimeError(sc_explain(p.stderr))
+    return soundcloud_rows(json.loads(p.stdout).get("entries"))
+
+
+def sc_explain(err):
+    """Why SoundCloud didn't give a song. Protection, previews and sign-ins are left alone."""
+    if re.search(r"DRM|Requested format is not available|preview|log ?in|sign ?in|HTTP Error 40[13]", err or "", re.I):
+        return "SoundCloud only offers this one protected, as a preview, or to people signed in"
+    return "SoundCloud: %s" % (explain(err) or "didn't give the song")
 
 
 def quality_args(key):
@@ -460,7 +502,14 @@ def search_songs(q, n, order="best", lists=False):
             log("YouTube search failed (%s), showing YouTube Music only" % e)
             videos = []
     seen = {s["id"] for s in songs}
-    return first + songs + [v for v in videos if v["id"] not in seen]
+    found = first + songs + [v for v in videos if v["id"] not in seen]
+    want = _words(q)
+    if not any(want <= _words("%s %s" % (x.get("channel"), x.get("title"))) for x in found):
+        try:  # nothing has all the words: SoundCloud too, last
+            found += soundcloud_search(q)
+        except Exception as e:
+            log("SoundCloud search failed: %s" % e)
+    return found
 
 
 def search_all(q, n, order="best", lists=False):
@@ -749,7 +798,9 @@ def add_job(url, title="", quality=None, tags=None):
             if j["url"] == url and j["state"] in ("queued", "downloading", "paused") and not j.get("preview"):
                 return j
         chosen = settings()
-        if from_there(url):
+        if from_soundcloud(url):
+            quality = ""  # the one stream it offers: no quality to pick
+        elif from_there(url):
             quality = chosen["direct"]
         elif tags and quality == "audio":  # a song: its own setting, the videos' one is left alone
             quality = chosen["song"]
@@ -907,6 +958,18 @@ def job_cmd(job):
     url = job["url"]
     if job.get("preview"):
         return preview_cmd(job)
+    if from_soundcloud(url):  # the best stream as it is (never a preview), no cookies, nothing re-encoded
+        return base_cmd(True) + [
+            "--no-playlist", "--newline", "--quiet", "--progress", "--no-simulate",
+            "-f", "bestaudio[format_id!*=preview]/best[format_id!*=preview]", "-x", "--audio-format", "best",
+            "--match-filters", "duration>=?45", "--windows-filenames", "--trim-filenames", "180", "--no-mtime",
+            "--retries", "15", "--fragment-retries", "30", "--socket-timeout", "30",
+            "-P", job_dir(job), "-o", "%(title)s.%(ext)s",
+            "--progress-template", "download:KSPROG %(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s"
+                                   "|%(progress.fragment_index)s|%(progress.fragment_count)s|%(progress.downloaded_bytes)s",
+            "--print", "before_dl:KSTITLE %(title)s", "--print", "after_move:KSFILE %(filepath)s",
+            "--embed-metadata", url,
+        ]
     if job.get("quality") == "song_premium":  # only YouTube Music's own address has the Premium sound
         url = url.replace("https://www.youtube.com/", "https://music.youtube.com/")
     how = quality_args(job.get("quality"))
@@ -1030,7 +1093,7 @@ def run_job(job, extra=False):
                 name = publish(job["file"], PREVIEWS)
                 prune_previews(name)
             elif job.get("tags"):
-                name = publish(tag_song(job["file"], job["tags"], SONGS_FROM.NAME if from_there(job["url"]) else "YouTube"))
+                name = publish(tag_song(job["file"], job["tags"], source_of(job)))
             else:
                 name = publish(job["file"], TRAILERS if job.get("trailer") else None)
             drop_job_files(job)  # (only job.json and leftovers by now)
@@ -1065,8 +1128,8 @@ def run_job(job, extra=False):
                 log("song %s: not that way (%s), now with YouTube's JavaScript and the sign-in" % (job["id"], explain(err)))
                 WAKE.set()
             else:
-                job["state"], job["error"] = "failed", explain(err)
-                log("failed: %s - %s" % (job["url"], job["error"]))
+                job["state"], job["error"] = "failed", sc_explain(err) if from_soundcloud(job["url"]) else explain(err)
+                log("failed:%s - %s" % (job["url"], job["error"]))
         save_jobs()
     if job["state"] == "copying":
         song_elsewhere(job, "".join(err_lines).strip()[-300:])
@@ -1087,13 +1150,22 @@ def song_elsewhere(job, err):
                     break
         except Exception as e:
             log("YouTube Music search failed: %s" % e)
+        if not hit:  # SoundCloud, last: the same name, artist and length
+            try:
+                for v in soundcloud_search("%s %s" % (artist, tags["title"])):
+                    if plain_name(v["title"]) == plain_name(tags["title"]) and abs(v["duration"] - length) <= 7 \
+                            and plain_name(artist) in plain_name(v["channel"]):
+                        hit = v
+                        break
+            except Exception as e:
+                log("SoundCloud search failed: %s" % e)
     with LOCK:
         if job["state"] != "copying":  # removed or paused meanwhile
             pass
         elif hit:
             drop_job_files(job)
             job.update(url=hit["url"], quality=settings()["song"], state="queued", pct=0.0, file="", error="", tries=0)
-            log("taking it from YouTube Music instead: %s" % hit["url"])
+            log("taking it from %s instead: %s" % ("SoundCloud" if from_soundcloud(hit["url"]) else "YouTube Music", hit["url"]))
         else:
             job["state"], job["error"] = "failed", re.sub(r"^ERROR: ", "", err) or "%s didn't give the song" % SONGS_FROM.NAME
         save_jobs()
@@ -2652,6 +2724,8 @@ class Handler(BaseHTTPRequestHandler):
                 where = q.get("where", [""])[0]
                 if where == "direct":  # the other place only: [] when it isn't there
                     return self._send({"results": direct_songs(q.get("q", [""])[0], strict=True)})
+                if where == "soundcloud":  # the mark tells the add-on this app has it
+                    return self._send({"results": soundcloud_search(q.get("q", [""])[0]), "soundcloud": True})
                 if where == "open":  # one of its artists or albums
                     return self._send(open_there(q.get("q", [""])[0]))
                 args = q.get("q", [""])[0], min(int(q.get("n", ["15"])[0]), 40), q.get("order", ["best"])[0]

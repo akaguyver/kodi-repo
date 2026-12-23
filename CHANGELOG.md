@@ -4,6 +4,10 @@ Newest first. Each line says what the update changed for you.
 
 ## 2.28 – Listen first, and tidy in the background
 
+- **2.28.4** (update the Sortovia Helper app's Python part too)
+  - New: SoundCloud is checked last, for songs nothing else has. Previews, locked songs and songs that need a sign-in are skipped.
+  - Changed: Songs with "Original Mix", "Radio Edit", "feat." or "with" in the title are matched better.
+  - Changed: The log names each playlist song that wasn't found, and where Sortovia looked.
 - **2.28.3** (update the Sortovia Helper app too)
   - Changed: A soundtrack or score with 3 or more songs now always stays in Soundtracks. When one artist made it, their name is the album artist. On 10 or more songs, one in ten may be someone else's.
   - New: Playlists show how many of their songs are already in your library.
