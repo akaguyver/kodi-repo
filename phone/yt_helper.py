@@ -1290,6 +1290,75 @@ def tag_song(path, tags, source="YouTube"):
 PUBLISH = threading.Lock()  # one at a time: two songs of the same name must not pick the same free file name
 
 
+def safe_name(name):
+    """Kodi cuts a name on the phone off at ";" (the share doesn't encode it), then can't fetch the file."""
+    return name.replace(";", ",")
+
+
+def free_path(folder, name):
+    """folder/name, or "name (2)"... when taken. Android ignores capitals in names, so they're ignored here."""
+    taken = set(x.lower() for x in os.listdir(folder))
+    stem, ext = os.path.splitext(name)
+    final, n = name, 2
+    while final.lower() in taken:
+        final, n = "%s (%d)%s" % (stem, n, ext), n + 1
+    return os.path.join(folder, final)
+
+
+def sweep_names(settle=120):
+    """Renames finished downloads whose names have a ";". Ones still being written are left for later."""
+    for kind in ("YouTube",) + KINDS:
+        busy = []
+        found = list(os.walk(os.path.join(SHARE, kind)))
+        for folder, dirs, files in found:
+            if any(f.endswith((".part", ".aria2", ".ytdl")) and not f.startswith(".") for f in files):
+                busy.append(folder)
+        for folder, dirs, files in reversed(found):  # the deepest first, so a folder's path still holds
+            for name in files + dirs:
+                path = os.path.join(folder, name)
+                if ";" not in name or name.startswith(".") or name.endswith((".part", ".aria2", ".ytdl")):
+                    continue
+                if any(b == path or b.startswith(path + os.sep) or b == folder and b != os.path.join(SHARE, kind)
+                       for b in busy) or os.path.exists(path + ".aria2") or os.path.exists(path + ".part"):
+                    continue
+                try:
+                    if settle and time.time() - os.path.getmtime(path) < settle:
+                        continue
+                    with PUBLISH:
+                        final = free_path(folder, safe_name(name))
+                        os.rename(path, final)
+                except OSError as e:
+                    log("couldn't rename %s: %s" % (name, e))
+                    continue
+                log("renamed so the Xbox can fetch it: %s" % os.path.basename(final))
+                with LOCK:
+                    for j in JOBS:
+                        if j.get("file") == name:
+                            j["file"] = os.path.basename(final)
+                        elif j.get("file") == path:
+                            j["file"] = final
+                    save_jobs()
+
+
+def names_watch():
+    while True:
+        try:
+            sweep_names()
+        except Exception as e:
+            log("renaming downloads: %s" % e)
+        time.sleep(60)
+
+
+def listed(j):
+    """A job as /yt/jobs says it. A finished one says whether its file is still on the phone."""
+    j = dict(j)
+    if j.get("state") == "done" and j.get("file"):
+        j["here"] = os.path.exists(os.path.join(OUT, j["file"]))  # (a full path stays as it is)
+        if not j["here"]:
+            j["gone"] = True
+    return j
+
+
 def publish(path, out=None):
     with PUBLISH:
         return _publish(path, out)
@@ -1300,12 +1369,7 @@ def _publish(path, out):
     (Sortovia skips hidden files), then renamed. Returns the final file name."""
     out = out or OUT
     os.makedirs(out, exist_ok=True)
-    name = os.path.basename(path)
-    stem, ext = os.path.splitext(name)
-    final, n = os.path.join(out, name), 2
-    while os.path.exists(final):
-        final = os.path.join(out, "%s (%d)%s" % (stem, n, ext))
-        n += 1
+    final = free_path(out, safe_name(os.path.basename(path)))
     part = os.path.join(out, "." + os.path.basename(final) + ".part")
     shutil.copyfile(path, part)
     if os.path.getsize(part) != os.path.getsize(path):
@@ -2743,8 +2807,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send({"error": str(e)}, 502)
         if u.path == "/yt/jobs":
             with LOCK:  # 2.1.0: a done one whose file has gone (moved to the Xbox, deleted) says so
-                jobs = [dict(j, gone=True) if j.get("state") == "done" and j.get("file")
-                        and not os.path.exists(j["file"]) else dict(j) for j in JOBS if not (j.get("trailer") or j.get("preview"))]
+                jobs = [listed(j) for j in JOBS if not (j.get("trailer") or j.get("preview"))]
             return self._send({"jobs": jobs})  # not with LOCK held: a slow Xbox would hold every download up
         if u.path == "/yt/meta":
             return self._send(dict(META_STATE, meta=META))
@@ -3230,6 +3293,7 @@ def main():
     log("YouTube downloads on port %d -> %s (cookies: %s)" % (
         PORT, OUT, "OK" if st.get("present") else "none yet - export cookies.txt into Download"))
     threading.Thread(target=worker, daemon=True).start()
+    threading.Thread(target=names_watch, daemon=True).start()
     if YT_ONLY:
         signal.signal(signal.SIGTERM, _stop_now)  # the app stopping: yt-dlp stops too (its part file is kept)
     else:
