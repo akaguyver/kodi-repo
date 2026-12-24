@@ -649,6 +649,28 @@ def search(q, n, order="best"):
     return ytdlp_search(q, n)
 
 
+INFO_KEYS = ("title", "album", "album_artist", "artist", "artists", "track", "track_number", "release_date",
+             "release_year", "upload_date", "genre", "duration", "channel", "uploader", "description", "abr",
+             "acodec", "thumbnail", "view_count")
+
+
+def video_info(url):
+    """What one video's or track's own page says, for the add-on's details page. {} when it can't be read."""
+    if not re.match(r"https://", url):
+        return {}
+    cmd = base_cmd() + ["--no-playlist", "-J", url]
+    try:
+        p = subprocess.run(cmd, capture_output=True, text=True, timeout=90)
+        cookies_used(cmd, p.stderr)
+        data = json.loads(p.stdout) if p.returncode == 0 else {}
+    except (subprocess.TimeoutExpired, ValueError):
+        return {}
+    out = dict((k, data[k]) for k in INFO_KEYS if data.get(k))
+    if out.get("description"):
+        out["description"] = out["description"][:1500]
+    return out
+
+
 def ytdlp_search(q, n):
     cmd = base_cmd() + ["--flat-playlist", "-J", "ytsearch%d:%s" % (n, q)]
     if re.match(r"https?://", q):
@@ -3525,7 +3547,11 @@ def torrent_search(query, category="Everything"):
                         "Torrents-CSV", "", h.get("created_unix"), h.get("leechers"))
                 if x: out.append(x)
         elif ix == "yts" and category in ("Everything", "Movies", "Tutorials", "Comics"):
-            data = json.loads(get("https://yts.mx/api/v2/list_movies.json?limit=20&query_term=" + quote(clean_q)))
+            path = "/api/v2/list_movies.json?limit=20&query_term=" + quote(clean_q)  # yts.mx is gone
+            try:
+                data = json.loads(get("https://movies-api.accel.li" + path))
+            except Exception:
+                data = json.loads(get("https://yts.pw" + path))
             for movie in (data.get("data") or {}).get("movies", []):
                 for t in movie.get("torrents", []):
                     title = "%s (%s) %s %s" % (movie.get("title"), movie.get("year"), t.get("quality"), t.get("type", ""))
@@ -3626,6 +3652,8 @@ class Handler(BaseHTTPRequestHandler):
             cookies_status()
             try:
                 where = q.get("where", [""])[0]
+                if where == "info":  # one result's details page
+                    return self._send({"results": [], "info": video_info(q.get("q", [""])[0])})
                 if where == "direct":  # the other place only: [] when it isn't there
                     return self._send({"results": mark_protected(direct_songs(q.get("q", [""])[0], strict=True))})
                 if where == "soundcloud":  # the mark tells the add-on this app has it

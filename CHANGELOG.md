@@ -2,6 +2,24 @@
 
 Newest first. Each line says what the update changed for you.
 
+## 2.33 – Play while downloading, safer tidying, music details
+
+- **2.33.0** (not yet checked on an Xbox; update the Sortovia app and the Helper's Python part too)
+  - New: "Play now" on videos that are still downloading (Real-Debrid and YouTube).
+  - New: Rapidgator, MEGA and other file-host links download through Real-Debrid.
+  - New: more torrent search sources, and YouTube Movies (YTS) search works again.
+  - New: opening a music search result shows album, year, length, cover and more.
+  - New: films are checked for being cut short before they go in the library. Doubtful ones are held under Tidy > Tidy video > Held back videos.
+  - New: a broken copy never replaces a good one, and replacing always asks first.
+  - New: "Bring back missing files" restores movies, music, comics and tutorials too, and can delete spare copies that are safe to lose.
+  - New: "This is a TV episode" in a movie's menu.
+  - Changed: one _Unpacked folder inside _Sortovia; Tidy Sortovia's folders moves the old ones there.
+  - Changed: Kodi's old artwork can move off the Xbox to your drive (Free up space).
+  - Changed: tidying and other long jobs run in the background with progress; buttons with more choices are listed first and fit better.
+  - Fixed: tidying could sit at 99% and seem frozen; leftovers could stay in _Sortovia temp.
+  - Fixed: downloads could say "downloading" forever, or vanish, when BiglyBT or the VPN got in the way.
+  - Fixed: playlists now count songs you already have without being opened, and search finds songs whose listing has extra words or misspellings.
+
 ## 2.32 – Back goes back one step, moving progress bars
 
 - **2.32.0** (not yet checked on an Xbox; update the Sortovia Helper app and its Python part too)
