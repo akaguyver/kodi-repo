@@ -2,6 +2,21 @@
 
 Newest first. Each line says what the update changed for you.
 
+## 2.30 – Tidier music, better MP3 copies, clearer menus
+
+- **2.30.0** (update the Sortovia Helper app and its Python part too)
+  - New: Edit tags opens on a page of choices with your Music library already picked. Auto tag looks a folder up online and changes only what you tick.
+  - New: Check music quality lists your songs by file type and by low bitrate, and can make a playlist from any group so you can hunt for better copies.
+  - New: Songs under each artist splits joined artist names across your library. Nothing changes until you tick it.
+  - New: Tidy all lets you tick which steps run, and Keep everything tidy can do them for new downloads.
+  - New: MP3 copies can go to the phone, an SD card or a folder you choose. They take lyrics files along, keep extra tags where DJ software looks, and can use the older ID3 2.3 tags.
+  - New: More music download settings (SoundCloud limit and quality, timed lyrics on or off).
+  - New: A failed song now gets its next best version by itself, and holding it can search other places.
+  - Changed: Long jobs now run in the background. A setting brings back the full progress screen.
+  - Changed: Menu text wraps instead of being cut off, actions and switches say what they will do first, and Sort music packs is no longer under Settings.
+  - Fixed: the cursor could jump back on the Home screen, so Settings was hard to select.
+  - Fixed: the phone helper could say there was no SD card when there was one.
+
 ## 2.29 – The right song for your playlists, and lyrics
 
 - **2.29.0** (update the Sortovia Helper app and its Python part too)

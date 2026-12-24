@@ -101,13 +101,21 @@ def from_there(url):
     return bool(SONGS_FROM and SONGS_FROM.URL_RE.match(url or ""))
 
 
-AT_ONCE = {"direct": 3, "song": 3, "quality": 2}  # how many download at a time from each place, unless picked otherwise
+AT_ONCE = {"direct": 3, "song": 3, "soundcloud": 3, "quality": 2}  # how many at a time from each place, by default
+# SoundCloud's own streams, never a 30 s preview and never re-encoded. Its 256 kbps needs a paid sign-in: not offered.
+SC_ANY = "bestaudio[format_id!*=preview]/best[format_id!*=preview]"
+SC_QUALITIES = {
+    "sc_best": ("Best it has (recommended)", SC_ANY),
+    "sc_aac": ("AAC up to 160 kbps, .m4a", "bestaudio[acodec^=mp4a][format_id!*=preview]/" + SC_ANY),
+    "sc_mp3": ("MP3 128 kbps, when the song still has it", "bestaudio[acodec=mp3][format_id!*=preview]/" + SC_ANY),
+    "sc_opus": ("Data saver: its smallest stream", "worstaudio[format_id!*=preview]/worst[format_id!*=preview]"),
+}
 AT_ONCE_MOST = 6
 
 
 def place_of(job):
     """Which place's limit a download counts for (the keys of quality_groups)."""
-    return "direct" if from_there(job["url"]) else "song" if job.get("tags") or from_soundcloud(job["url"]) else "quality"
+    return "direct" if from_there(job["url"]) else "soundcloud" if from_soundcloud(job["url"]) else "song" if job.get("tags") else "quality"
 
 
 # SoundCloud, the last place looked for a song: yt-dlp's own support, no account
@@ -198,6 +206,8 @@ def quality_groups(s):
                     "qualities": [[k, v[0]] for k, v in SONGS_FROM.QUALITIES.items()]})
     out.append({"key": "song", "name": "YouTube Music (songs)", "now": s["song"],
                 "qualities": [[k, v[0]] for k, v in SONG_QUALITIES.items()]})
+    out.append({"key": "soundcloud", "name": "SoundCloud", "now": s["soundcloud"],
+                "qualities": [[k, v[0]] for k, v in SC_QUALITIES.items()]})
     out.append({"key": "quality", "name": "YouTube videos", "now": s["quality"],
                 "qualities": [[k, v[0]] for k, v in QUALITIES.items()]})
     return [dict(g, at_once=s["at_once"][g["key"]], most=AT_ONCE_MOST) for g in out]
@@ -213,6 +223,8 @@ def settings():
         s["quality"] = DEFAULT_QUALITY
     if s.get("song") not in SONG_QUALITIES:
         s["song"] = DEFAULT_SONG
+    if s.get("soundcloud") not in SC_QUALITIES:
+        s["soundcloud"] = "sc_best"
     if SONGS_FROM and s.get("direct") not in SONGS_FROM.QUALITIES:
         s["direct"] = SONGS_FROM.DEFAULT
     picked = s.get("at_once") if isinstance(s.get("at_once"), dict) else {}
@@ -835,7 +847,7 @@ def add_job(url, title="", quality=None, tags=None):
                 return j
         chosen = settings()
         if from_soundcloud(url):
-            quality = ""  # the one stream it offers: no quality to pick
+            quality = chosen["soundcloud"]
         elif from_there(url):
             quality = chosen["direct"]
         elif tags and quality == "audio":  # a song: its own setting, the videos' one is left alone
@@ -997,7 +1009,7 @@ def job_cmd(job):
     if from_soundcloud(url):  # the best stream as it is (never a preview), no cookies, nothing re-encoded
         return base_cmd(True) + [
             "--no-playlist", "--newline", "--quiet", "--progress", "--no-simulate",
-            "-f", "bestaudio[format_id!*=preview]/best[format_id!*=preview]", "-x", "--audio-format", "best",
+            "-f", SC_QUALITIES.get(job.get("quality"), SC_QUALITIES["sc_best"])[1], "-x", "--audio-format", "best",
             "--match-filters", "duration>=?45", "--windows-filenames", "--trim-filenames", "180", "--no-mtime",
             "--retries", "15", "--fragment-retries", "30", "--socket-timeout", "30",
             "-P", job_dir(job), "-o", "%(title)s.%(ext)s",
@@ -1036,7 +1048,7 @@ def job_cmd(job):
 
 # Seconds a download may say nothing before it's stopped and tried again, or it would keep its place for ever.
 # Longer for a video: its pieces are asked for again up to 30 times, and joining a big one takes a while.
-SILENT_MOST = {"direct": 900, "song": 900, "quality": 2700}
+SILENT_MOST = {"direct": 900, "song": 900, "soundcloud": 900, "quality": 2700}
 
 
 def stop_when_silent(proc, heard, most):
@@ -1099,7 +1111,7 @@ def run_job(job, extra=False):
                 job["file"] = line[7:]
             elif line.startswith("KSTAGS "):  # the exact tags; what the playlist said is kept
                 try:
-                    job["tags"] = dict(json.loads(line[7:]), **dict((k, v) for k, v in (job.get("tags") or {}).items() if v))
+                    job["tags"] = dict(json.loads(line[7:]), **dict((k, v) for k, v in (job.get("tags") or {}).items() if v or k == "lyrics"))
                 except ValueError:
                     pass
             elif line.startswith("KSMETA "):
@@ -1349,9 +1361,32 @@ NOT_THE_SONG = re.compile(r"No space left|not a bot|Sign in to confirm", re.I)  
 
 
 def has_next_best(job, err):
-    """A song with a title and a length can be looked for again; anything else just fails."""
+    """A song with a title and an artist can be looked for again (without a length, only a sure match is
+    taken); anything else just fails."""
     tags = job.get("tags") or {}
-    return bool(tags.get("title") and tags.get("length")) and not NOT_THE_SONG.search(err)
+    return bool(tags.get("title") and tags.get("artist")) and not NOT_THE_SONG.search(err)
+
+
+def try_next(jid):
+    """Asked for on a failed song: the thread looking for its next best version, or None."""
+    with LOCK:
+        job = next((j for j in JOBS if j["id"] == jid and j["state"] == "failed"), None)
+        if not job or not has_next_best(job, ""):
+            return None
+        err = job.get("error") or ""
+        job["state"], job["error"] = "copying", ""
+
+    def look():
+        song_elsewhere(job, err)
+        with LOCK:
+            if job["state"] == "failed":
+                job["error"] = "no other version of this song was found"
+                save_jobs()
+        WAKE.set()
+
+    t = threading.Thread(target=look, daemon=True)
+    t.start()
+    return t
 
 
 def song_elsewhere(job, err):
@@ -1366,7 +1401,7 @@ def song_elsewhere(job, err):
     places = [("YouTube Music", music_search), ("SoundCloud", soundcloud_search)]  # SoundCloud last
     if SONGS_FROM and not any(from_there(u) for u in tried):  # once it has failed there, not again
         places.insert(0, (SONGS_FROM.NAME, direct_songs))
-    if tags.get("title") and int(tags.get("length") or 0) and len(tried) <= NEXT_MOST:
+    if tags.get("title") and tags.get("artist") and len(tried) <= NEXT_MOST:
         for name, search in places:
             try:
                 for q in song_queries(tags):
@@ -1382,9 +1417,10 @@ def song_elsewhere(job, err):
             pass
         elif hit:
             drop_job_files(job)
-            quality = settings().get("direct" if from_there(hit["url"]) else "song")
+            quality = settings().get("direct" if from_there(hit["url"]) else
+                                     "soundcloud" if from_soundcloud(hit["url"]) else "song")
             job.pop("full", None)
-            job.update(url=hit["url"], quality="" if from_soundcloud(hit["url"]) else quality, state="queued", pct=0.0,
+            job.update(url=hit["url"], quality=quality, state="queued", pct=0.0,
                        file="", error="", tries=0)
             log("taking it from %s instead: %s" % (source_of(job), hit["url"]))
         else:
@@ -1422,9 +1458,9 @@ def lyrics_artist(ours, theirs):
     return bool(a.strip() and b.strip()) and (a in b or a.startswith(b))
 
 
-def find_lyrics(artists, title, length):
+def find_lyrics(artists, title, length, timed=True):
     """The words, with their [mm:ss.xx] times when LRCLIB has them, else plain. artists: the names as a list, or
-    the one credit. "" unless artist, title and length all fit, and on any failure."""
+    the one credit. timed=False: without the times. "" unless artist, title and length all fit, and on any failure."""
     try:
         first, length = (artists or [""])[0], float(length or 0)
         want = lyrics_title(title)
@@ -1444,7 +1480,10 @@ def find_lyrics(artists, title, length):
                 break
         rows.sort(key=lambda x: (not x.get("syncedLyrics"), abs(x["duration"] - length)))
         for row in rows:
-            words = (row.get("syncedLyrics") or row.get("plainLyrics") or "").strip()
+            synced, plain = row.get("syncedLyrics") or "", row.get("plainLyrics") or ""
+            if not timed:
+                synced, plain = "", plain or re.sub(r"(?m)^(?:\[[\d:.]+\] ?)+", "", synced)
+            words = (synced or plain).strip()
             if words:
                 return words[:30000]
     except Exception:
@@ -1578,9 +1617,13 @@ def song_length(path, tags):
 
 
 def song_lyrics(path, names, tags):
-    """Words for a new download. Never fails it."""
+    """Words for a new download. Never fails it. tags["lyrics"]: False none, "plain" without times."""
+    want = tags.get("lyrics", True)  # nothing said: an older add-on, which always got them
+    if not want:
+        return ""
     try:
-        return find_lyrics(names or [tags.get("artist") or ""], tags.get("title") or "", song_length(path, tags))
+        return find_lyrics(names or [tags.get("artist") or ""], tags.get("title") or "", song_length(path, tags),
+                           timed=want != "plain")
     except Exception as e:
         log("song lyrics: %s" % e)
         return ""
@@ -2664,13 +2707,19 @@ WHOLE = {"proc": None}
 SCANNED = {}  # "Phone/Movies/x.mkv" -> size, from the last scan: the only files Move may delete
 
 
-def phone_roots(storage="/storage"):
+def phone_roots(storage="/storage", mounts="/proc/mounts"):
     """[(name, path)]: internal storage as "Phone", then each SD card ("SDcard", "SDcard2", ...)."""
     out = [("Phone", os.path.join(storage, "emulated", "0"))]
     try:
-        cards = sorted(n for n in os.listdir(storage) if re.match(r"^[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}$", n))
+        found = os.listdir(storage)
     except OSError:
-        cards = []
+        found = []
+    try:  # an app's listing of /storage can fail or leave the card out; the mount table still names it
+        with open(mounts, encoding="utf-8", errors="replace") as f:
+            found += [line.split()[1].rsplit("/", 1)[-1] for line in f if " %s/" % storage in line]
+    except (OSError, IndexError):
+        pass
+    cards = sorted(set(n for n in found if re.match(r"^[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}$", n)))
     for i, n in enumerate(cards):
         out.append(("SDcard" if i == 0 else "SDcard%d" % (i + 1), os.path.join(storage, n)))
     return out
@@ -2867,7 +2916,7 @@ def save_to_music(rel, size, stream):
     return {"copied": 1}
 
 
-# ---------- MP3 copies of the Xbox's music, on the SD card ----------
+# ---------- MP3 copies of the Xbox's music, in a folder the user chose ----------
 MP3_LOCK = threading.Lock()
 MP3_LIST = ".sortovia-mp3.json"  # {song on the Xbox: {"sig": its size and time, "file": its copy here}}
 
@@ -2877,13 +2926,57 @@ def mp3_card():
     return next((path for name, path in phone_roots() if name.startswith("SDcard")), "")
 
 
-def _mp3_home():
-    card = mp3_card()
-    if not card:
-        raise OSError("the phone has no SD card in it")
-    home = os.path.join(card, "Music", "Sortovia MP3")
+def _on_phone(path):
+    """path when it's a folder on the phone or its SD card, else ""."""
+    real = os.path.realpath(path or "")
+    for _name, top in phone_roots():
+        top = os.path.realpath(top)
+        if real == top or real.startswith(top + os.sep):
+            return real
+    return ""
+
+
+def _mp3_home(dest=""):
+    """Where the copies go. "scratch": converted here, then fetched into a Kodi folder. "": the SD card (2.27.0)."""
+    if dest == "scratch":
+        home = os.path.join(SHARE, ".sortovia-mp3-scratch")
+    elif dest:
+        home = _on_phone(dest)
+        if not home:
+            raise ValueError("that folder isn't on the phone")
+    else:
+        card = mp3_card()
+        if not card:
+            raise OSError("the phone has no SD card in it")
+        home = os.path.join(card, "Music", "Sortovia MP3")
     os.makedirs(home, exist_ok=True)
     return home
+
+
+def mp3_places(path=""):
+    """The places copies can go on this phone, or the folders inside one of them."""
+    if not path:
+        names = {"Phone": "Phone storage", "SDcard": "SD card"}
+        return {"places": [{"name": names.get(n, "SD card %s" % n[6:]), "path": p} for n, p in phone_roots()]}
+    top = _on_phone(path)
+    try:
+        return {"folders": sorted((n for n in os.listdir(top) if not n.startswith(".")
+                                   and os.path.isdir(os.path.join(top, n))), key=str.lower) if top else []}
+    except OSError as e:
+        return {"error": str(e)}
+
+
+def mp3_file(song, at, dest=""):
+    """One piece of a finished copy, for the add-on to write into a Kodi folder."""
+    def work(home):
+        path = _inside(home, (_mp3_read(home).get(song) or {}).get("file"))
+        if not path:
+            raise ValueError("no copy of that song")
+        with open(path, "rb") as f:
+            f.seek(at)
+            data = f.read(512 * 1024)
+            return {"data": base64.b64encode(data).decode("ascii"), "more": bool(f.read(1))}
+    return _mp3_try(work, dest)
 
 
 def _mp3_read(home):
@@ -2901,24 +2994,24 @@ def _mp3_save(home, name, text):
     os.replace(path + ".part", path)
 
 
-def _mp3_try(work):
+def _mp3_try(work, dest=""):
     try:
         with MP3_LOCK:
-            return work(_mp3_home())
+            return work(_mp3_home(dest))
     except (OSError, ValueError, subprocess.SubprocessError) as e:
         log("mp3 copies: %s" % e)
         return {"error": str(e)}
 
 
-def mp3_have():
-    """{"songs": {song: sig} of the copies still here, "free": bytes left on the card}."""
+def mp3_have(dest=""):
+    """{"songs": {song: sig} of the copies still here, "free": bytes left there}."""
     def work(home):
         songs = dict((k, v["sig"]) for k, v in _mp3_read(home).items() if os.path.isfile(os.path.join(home, v["file"])))
         return {"songs": songs, "free": shutil.disk_usage(home).free}
-    return _mp3_try(work)
+    return _mp3_try(work, dest)
 
 
-def mp3_part(song, at, size, stream):
+def mp3_part(song, at, size, stream, dest=""):
     """One piece of a song, in order. The app passes on at most 1 MB at a time."""
     def work(home):
         if not _inside(home, song):
@@ -2930,25 +3023,227 @@ def mp3_part(song, at, size, stream):
         with open(path, "ab" if at else "wb") as f:
             f.write(stream.read(size))
         return {"have": os.path.getsize(path)}
-    return _mp3_try(work)
+    return _mp3_try(work, dest)
+
+
+# Where DJ programs, Kodi and Windows look for each field. Any name not here goes into a TXXX frame of its own.
+ID3_TEXT = dict(x.split(":") for x in (
+    "TITLE:TIT2 ARTIST:TPE1 ALBUM:TALB ALBUMARTIST:TPE2 DATE:TDRC ORIGINALDATE:TDOR GENRE:TCON COMPOSER:TCOM "
+    "LYRICIST:TEXT CONDUCTOR:TPE3 REMIXER:TPE4 GROUPING:TIT1 SUBTITLE:TIT3 LABEL:TPUB ISRC:TSRC BPM:TBPM "
+    "KEY:TKEY MOOD:TMOO COPYRIGHT:TCOP ENCODEDBY:TENC LANGUAGE:TLAN MEDIA:TMED COMPILATION:TCMP "
+    "ARTISTSORT:TSOP ALBUMSORT:TSOA TITLESORT:TSOT ALBUMARTISTSORT:TSO2 COMPOSERSORT:TSOC").split())
+SAME_FIELD = dict(x.split(":") for x in (
+    "ALBUM_ARTIST:ALBUMARTIST YEAR:DATE ORIGINALYEAR:ORIGINALDATE MIXARTIST:REMIXER CONTENTGROUP:GROUPING "
+    "VERSION:SUBTITLE MIXNAME:SUBTITLE PUBLISHER:LABEL ORGANIZATION:LABEL TEMPO:BPM INITIALKEY:KEY "
+    "INITIAL_KEY:KEY ENCODED-BY:ENCODEDBY UNSYNCEDLYRICS:LYRICS DESCRIPTION:COMMENT TOTALTRACKS:TRACKTOTAL "
+    "TOTALDISCS:DISCTOTAL ENERGY:ENERGYLEVEL URL:WEBSITE").split())
+SAME_FIELD["ALBUM ARTIST"] = "ALBUMARTIST"
+MP4_FIELD = {"\xa9nam": "TITLE", "\xa9ART": "ARTIST", "\xa9alb": "ALBUM", "aART": "ALBUMARTIST",
+             "\xa9day": "DATE", "\xa9gen": "GENRE", "\xa9wrt": "COMPOSER", "\xa9grp": "GROUPING",
+             "\xa9cmt": "COMMENT", "\xa9lyr": "LYRICS", "\xa9too": "ENCODEDBY", "tmpo": "BPM",
+             "cpil": "COMPILATION", "cprt": "COPYRIGHT", "soar": "ARTISTSORT", "soal": "ALBUMSORT",
+             "sonm": "TITLESORT", "soaa": "ALBUMARTISTSORT", "soco": "COMPOSERSORT", "rtng": "ITUNESADVISORY"}
+# Traktor and Windows count stars differently; each finds its own.
+POPM = (("traktor@native-instruments.de", (0, 51, 102, 153, 204, 255)),
+        ("Windows Media Player 9 Series", (0, 1, 64, 128, 196, 255)))
+
+
+def serato_frame(value):
+    """Serato keeps cues and grids in FLAC and M4A as base64 of what an MP3 holds in a GEOB frame."""
+    try:
+        text = "".join(value.split()).rstrip("=")
+        if len(text) % 4 == 1:  # Serato leaves a stray letter
+            text += "A"
+        raw = base64.b64decode(text + "=" * (-len(text) % 4))
+        mime, name, desc, data = raw.split(b"\0", 3)
+    except (ValueError, TypeError):
+        return None
+    if mime != b"application/octet-stream" or not desc.startswith(b"Serato "):
+        return None
+    return desc.decode("latin-1"), data
+
+
+def source_fields(f):
+    """({NAME: [words]}, [(type, mime, data)], [(name, data)]) from a Vorbis comment or MP4 file."""
+    from mutagen import flac, mp4
+    fields, pictures, blobs = {}, [], []
+
+    def add(name, values):
+        name = name.upper()
+        fields.setdefault(SAME_FIELD.get(name, name), []).extend(values)
+
+    if isinstance(f.tags, mp4.MP4Tags):
+        for key, value in f.tags.items():
+            if key == "covr":
+                pictures += [(0 if i else 3, "image/png" if c.imageformat == c.FORMAT_PNG else "image/jpeg", bytes(c))
+                             for i, c in enumerate(value)]
+                continue
+            if key in ("trkn", "disk"):
+                number, total = value[0]
+                add("TRACKNUMBER" if key == "trkn" else "DISCNUMBER", [str(number)] if number else [])
+                add("TRACKTOTAL" if key == "trkn" else "DISCTOTAL", [str(total)] if total else [])
+                continue
+            values = value if isinstance(value, list) else [value]
+            name = MP4_FIELD.get(key, key)
+            if key.startswith("----:"):
+                mean, name = key[5:].split(":", 1)
+                if mean == "com.serato.dj":
+                    name = "SERATO_" + name
+                elif mean != "com.apple.iTunes":
+                    name = mean + ":" + name
+            for v in values:
+                if isinstance(v, bytes):
+                    try:
+                        v = v.decode("utf-8")
+                    except UnicodeDecodeError:
+                        blobs.append((key, bytes(v)))
+                        continue
+                add(name, [str(int(v)) if isinstance(v, bool) else str(v)])
+    else:
+        pictures = [(p.type, p.mime, p.data) for p in getattr(f, "pictures", [])]
+        for key in f.tags.keys() if f.tags is not None else []:
+            values = f.tags[key]
+            if key.lower() == "metadata_block_picture":  # Opus and Ogg
+                for v in values:
+                    p = flac.Picture(base64.b64decode(v))
+                    pictures.append((p.type, p.mime, p.data))
+            else:
+                add(key, [str(v) for v in values])
+    return fields, pictures, blobs
+
+
+def id3_from(f, over):
+    """A whole ID3 tag from the song's own fields. over: {NAME: value} that wins over them."""
+    from mutagen import id3
+    fields, pictures, blobs = source_fields(f)
+    for name, value in over.items():
+        fields[name] = [value]
+    tag = id3.ID3()
+
+    def txxx(desc, values):
+        tag.add(id3.TXXX(encoding=3, desc=desc, text=values))
+
+    for number, total, frame in (("TRACKNUMBER", "TRACKTOTAL", "TRCK"), ("DISCNUMBER", "DISCTOTAL", "TPOS")):
+        n, of = fields.pop(number, []), fields.pop(total, [])
+        if n:
+            text = n[0] if "/" in n[0] or not of else "%s/%s" % (n[0], of[0])
+            tag.add(getattr(id3, frame)(encoding=3, text=[text]))
+    for name, values in sorted(fields.items()):
+        if not values:
+            continue
+        serato = serato_frame(values[0]) if name.startswith("SERATO_") else None
+        frame = ID3_TEXT.get(name)
+        if serato:
+            tag.add(id3.GEOB(encoding=0, mime="application/octet-stream", filename="", desc=serato[0],
+                             data=serato[1]))
+        elif frame:
+            tag.add(getattr(id3, frame)(encoding=3, text=["; ".join(values)]))
+            if frame in ("TDRC", "TDOR") and str(tag[frame].text[0]) != values[0]:
+                txxx(name, values)  # not a date ID3 can hold as written
+        elif name == "COMMENT":
+            for i, words in enumerate(values):
+                tag.add(id3.COMM(encoding=3, lang="eng", desc=str(i + 1) if i else "", text=[words]))
+        elif name == "LYRICS":
+            tag.add(id3.USLT(encoding=3, lang="eng", desc="", text=values[0]))
+        elif name == "WEBSITE":
+            tag.add(id3.WOAS(url=values[0]))
+        else:
+            txxx("EnergyLevel" if name == "ENERGYLEVEL" else
+                 name.lower() if name.startswith("REPLAYGAIN_") else name, values)
+    # M4A's "Markers_" has 19-byte entries, MP3's 22 (318 bytes in all). Serato reads it before Markers2, so
+    # it is never put under that name as is. Nothing published says how M4A marks an unset cue: not converted.
+    old = tag.get("GEOB:Serato Markers_")
+    if old and len(old.data) < 318:
+        del tag["GEOB:Serato Markers_"]
+        if "GEOB:Serato Markers2" not in tag:  # the only copy of the cues: kept where nothing misreads it
+            tag.add(id3.GEOB(encoding=0, mime=old.mime, filename="", desc="M4A Serato Markers_", data=old.data))
+    stars = id3_stars(fields)
+    if stars:
+        for email, scale in POPM:
+            tag.add(id3.POPM(email=email, rating=scale[stars]))
+    for key, data in blobs:
+        tag.add(id3.GEOB(encoding=3, mime="application/octet-stream", filename="", desc=key, data=data))
+    seen = set()
+    for i, (kind, mime, data) in enumerate(sorted(pictures, key=lambda p: p[0] != 3)):
+        desc = str(i + 1) if i else ""  # each picture needs a name of its own
+        if (kind, data) not in seen:
+            seen.add((kind, data))
+            tag.add(id3.APIC(encoding=3, mime=mime, type=kind, desc=desc, data=data))
+    return tag
+
+
+def id3_stars(fields):
+    """1-5 from RATING (kept on 0-5, 0-10 or 0-100) or FMPS_RATING (0-1); 0 for none."""
+    for name, most in (("RATING", None), ("FMPS_RATING", 1)):
+        try:
+            value = float(fields[name][0])
+        except (KeyError, IndexError, ValueError):
+            continue
+        most = most or next(m for m in (5, 10, 100, 255) if value <= m)
+        return max(0, min(5, int(value * 5 / most + 0.5)))
+    return 0
+
+
+def carried_tag(src, tags):
+    """The MP3's tag made from src, or None when mutagen can't read it (ffmpeg then does what it can)."""
+    try:
+        import mutagen
+        from mutagen import id3, mp4
+        from mutagen._vorbis import VCommentDict
+        f = mutagen.File(src)
+        over = dict((name, str(tags[k])) for k, name in (("key", "KEY"), ("bpm", "BPM"), ("energy", "ENERGYLEVEL"))
+                    if tags.get(k))
+        if f is None or not (f.tags is None or isinstance(f.tags, (VCommentDict, mp4.MP4Tags, id3.ID3))):
+            return None
+        if isinstance(f.tags, id3.ID3):  # WAV and AIFF hold ID3 already
+            for name, value in over.items():
+                frame = ID3_TEXT.get(name)
+                f.tags.setall(frame or "TXXX:EnergyLevel", [getattr(id3, frame)(encoding=3, text=[value]) if frame
+                                                           else id3.TXXX(encoding=3, desc="EnergyLevel", text=[value])])
+            return f.tags
+        return id3_from(f, over)
+    except Exception as e:
+        log("tags for the mp3: %s" % e)
+        return None
+
+
+def id3_v23(path):
+    """The same tag as ID3 2.3, for older players. Lists are joined with " / "; what 2.3 lacks goes into TXXX."""
+    from mutagen import id3
+    tag = id3.ID3(path)
+    for frame in ("TSOA", "TSOP", "TSOT", "TMOO", "TDRL", "TDTG", "TSST", "TDEN", "TPRO"):
+        if frame in tag:
+            tag.add(id3.TXXX(encoding=1, desc=frame, text=[str(x) for x in tag[frame].text]))
+            tag.delall(frame)
+    for frame, name in (("TDRC", "DATE"), ("TDOR", "ORIGINALDATE")):
+        if frame in tag and len(str(tag[frame].text[0])) > 4:
+            tag.add(id3.TXXX(encoding=1, desc=name, text=[str(tag[frame].text[0])]))
+    tag.update_to_v23()
+    tag.save(path, v2_version=3, v23_sep=" / ")
 
 
 def mp3_convert(src, out, tags, rate):
     """src as an MP3 with its tags and cover. Key, tempo and energy go where DJ programs look for them."""
     with open(src, "rb") as f:
         ogg = f.read(4) == b"OggS"  # Opus and Ogg keep their tags with the sound
-    cmd = [ffmpeg() or "ffmpeg", "-y", "-loglevel", "error", "-i", src, "-map", "0:a:0", "-map", "0:v?", "-c:v", "copy",
-           "-c:a", "libmp3lame", "-b:a", "%dk" % rate, "-id3v2_version", "4","-map_metadata", "0:s:a:0" if ogg else "0"]
+    carried = carried_tag(src, tags)
+    cmd = [ffmpeg() or "ffmpeg", "-y", "-loglevel", "error", "-i", src, "-map", "0:a:0"]
+    cmd += [] if carried is not None else ["-map", "0:v?", "-c:v", "copy"]
+    cmd += ["-c:a", "libmp3lame", "-b:a", "%dk" % rate, "-id3v2_version", "4",
+            "-map_metadata", "-1" if carried is not None else "0:s:a:0" if ogg else "0"]
     for frame, field, old in (("TKEY", "key", ("INITIALKEY", "KEY")), ("TBPM", "bpm", ("BPM", "TEMPO")),
                               ("EnergyLevel", "energy", ("ENERGYLEVEL", "ENERGY"))):
-        if tags.get(field):
+        if tags.get(field) and carried is None:
             for name in old:
                 cmd += ["-metadata", name + "="]
             cmd += ["-metadata", "%s=%s" % (frame, tags[field])]
     r = subprocess.run(cmd + ["-f", "mp3", out], capture_output=True, timeout=600)
     if r.returncode or not os.path.exists(out) or not os.path.getsize(out):
         raise OSError("couldn't convert it: %s" % r.stderr.decode("utf-8", "replace").strip()[-200:])
-    add_tags(out, lists_of(src))
+    if carried is None:
+        add_tags(out, lists_of(src))
+    else:
+        carried.save(out, v2_version=4)
 
 
 def lists_of(path):
@@ -2974,6 +3269,24 @@ def lists_of(path):
             "comment": (get("comment", "\xa9cmt") or [""])[0]}
 
 
+def embed_lyrics(path, words):
+    """Put the words inside the MP3, unless it has some already."""
+    try:
+        from mutagen import id3
+        try:
+            tag = id3.ID3(path, translate=False)
+        except id3.ID3NoHeaderError:
+            tag = id3.ID3()
+        if any(x.text for x in tag.getall("USLT") + tag.getall("SYLT")) or any(
+                x.desc.lower() in ("lyrics", "unsyncedlyrics") for x in tag.getall("TXXX")):
+            return
+        old = tag.version[1] == 3
+        tag.add(id3.USLT(encoding=1 if old else 3, lang="eng", desc="", text=words))
+        tag.save(path, v2_version=3 if old else 4)
+    except Exception as e:  # the lyrics file beside it still goes
+        log("lyrics into the mp3: %s" % e)
+
+
 def mp3_make(b):
     """The song just sent, as an MP3 in its place. An MP3 is kept as it is."""
     def work(home):
@@ -2987,30 +3300,59 @@ def mp3_make(b):
         rel = stem + ".mp3"
         if any(v["file"].lower() == rel.lower() and k != song for k, v in saved.items()):
             rel = "%s (%s).mp3" % (stem, ext[1:].lower())
+        dst = os.path.join(home, rel)
+        # a file already there that this didn't make (the library's own song) is left as it is
+        theirs = os.path.exists(dst) and not any(
+            v["file"].lower() == rel.lower() and not v.get("theirs") for v in saved.values())
+        words = dict((k, v) for k, v in (b.get("lyrics") or {}).items()
+                     if k in (".lrc", ".txt") and isinstance(v, str) and v.strip())
+        mine = list((saved.get(song) or {}).get("lyrics") or [])
         try:
-            if ext.lower() == ".mp3":
-                os.replace(sent, out)
-            else:
-                mp3_convert(sent, out, b.get("tags") or {}, int(b.get("rate") or 320))
-            dst = os.path.join(home, rel)
-            os.makedirs(os.path.dirname(dst), exist_ok=True)
-            os.replace(out, dst)
+            if not theirs:
+                if ext.lower() == ".mp3":
+                    os.replace(sent, out)
+                else:
+                    mp3_convert(sent, out, b.get("tags") or {}, int(b.get("rate") or 320))
+                if words:
+                    embed_lyrics(out, words.get(".lrc") or words[".txt"])
+                if b.get("id3") == 3:
+                    try:
+                        id3_v23(out)
+                    except Exception as e:  # no tags, or no mutagen: the copy still goes
+                        log("id3 2.3: %s" % e)
+                os.makedirs(os.path.dirname(dst), exist_ok=True)
+                os.replace(out, dst)
+                for e, text in sorted(words.items()):
+                    beside = rel[:-4] + e
+                    try:
+                        with open(os.path.join(home, beside), "x", encoding="utf-8", newline="") as f:
+                            f.write(text)
+                        mine.append(beside)
+                    except FileExistsError:
+                        pass
         finally:
             for path in (sent, out):
                 if os.path.exists(path):
                     os.remove(path)
-        saved[song] = {"sig": b.get("sig") or "", "file": rel}
+        saved[song] = dict({"sig": b.get("sig") or "", "file": rel}, **({"theirs": True} if theirs else {}))
+        if mine:
+            saved[song]["lyrics"] = mine
         _mp3_save(home, MP3_LIST, json.dumps(saved))
         return {"made": rel}
-    return _mp3_try(work)
+    return _mp3_try(work, b.get("dest") or "")
 
 
-def mp3_remove(songs):
+def mp3_remove(songs, dest=""):
     """Take out copies of songs that left the library. Only files made here, never others in the folder."""
     def work(home):
         saved, n = _mp3_read(home), 0
         for song in songs:
-            path = _inside(home, (saved.pop(song, None) or {}).get("file"))
+            entry = saved.pop(song, None) or {}
+            path = None if entry.get("theirs") else _inside(home, entry.get("file"))
+            for rel in entry.get("lyrics") or []:  # only the ones written here
+                words = _inside(home, rel)
+                if words and os.path.isfile(words):
+                    os.remove(words)
             if path and os.path.isfile(path):
                 os.remove(path)
                 n += 1
@@ -3020,10 +3362,10 @@ def mp3_remove(songs):
                     pass
         _mp3_save(home, MP3_LIST, json.dumps(saved))
         return {"removed": n}
-    return _mp3_try(work)
+    return _mp3_try(work, dest)
 
 
-def mp3_playlists(lists):
+def mp3_playlists(lists, dest=""):
     """{name: [[song, "Artist - Title"]]} as M3U8 files next to the copies. One deleted in Kodi goes here too; others are left alone."""
     def work(home):
         saved, folder, missing = _mp3_read(home), os.path.join(home, "Playlists"), 0
@@ -3045,7 +3387,7 @@ def mp3_playlists(lists):
                 os.remove(os.path.join(folder, gone))
         _mp3_save(home, ".sortovia-playlists.json", json.dumps(names))
         return {"saved": len(names), "missing": missing}
-    return _mp3_try(work)
+    return _mp3_try(work, dest)
 
 
 # ---------- torrent search (same public indexes/categories as Sortovia's Search page) ----------
@@ -3246,6 +3588,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self._send({"results": mark_protected(direct_songs(q.get("q", [""])[0], strict=True))})
                 if where == "soundcloud":  # the mark tells the add-on this app has it
                     return self._send({"results": mark_protected(soundcloud_search(q.get("q", [""])[0])), "soundcloud": True})
+                if where == "music":  # YouTube Music alone
+                    return self._send({"results": mark_protected(music_search(q.get("q", [""])[0]))})
                 if where == "open":  # one of its artists or albums
                     return self._send(open_there(q.get("q", [""])[0]))
                 args = q.get("q", [""])[0], min(int(q.get("n", ["15"])[0]), 40), q.get("order", ["best"])[0]
@@ -3287,7 +3631,8 @@ class Handler(BaseHTTPRequestHandler):
             return
         if u.path == "/yt/mp3/part":
             q = parse_qs(u.query)
-            return self._send(mp3_part(q.get("to", [""])[0], int(q.get("at", ["0"])[0]), int(self.headers.get("Content-Length") or 0), self.rfile))
+            return self._send(mp3_part(q.get("to", [""])[0], int(q.get("at", ["0"])[0]), int(self.headers.get("Content-Length") or 0), self.rfile,
+                                       q.get("dest", [""])[0]))
         if u.path == "/phone/music/file":
             rel =parse_qs(u.query).get("to", [""])[0]
             return self._send(save_to_music(rel, int(self.headers.get("Content-Length") or 0), self.rfile))
@@ -3301,8 +3646,12 @@ class Handler(BaseHTTPRequestHandler):
             return
         b = self._body()
         if u.path.startswith("/yt/mp3/"):
-            work = {"have": lambda: mp3_have(), "make": lambda: mp3_make(b), "remove": lambda: mp3_remove(b.get("songs") or []),
-                    "playlists": lambda: mp3_playlists(b.get("lists") or {})}.get(u.path[8:])
+            dest = b.get("dest") or ""
+            work = {"have": lambda: mp3_have(dest), "make": lambda: mp3_make(b),
+                    "remove": lambda: mp3_remove(b.get("songs") or [], dest),
+                    "playlists": lambda: mp3_playlists(b.get("lists") or {}, dest),
+                    "places": lambda: mp3_places(b.get("path") or ""),
+                    "file": lambda: mp3_file(b.get("song"), int(b.get("at") or 0), dest)}.get(u.path[8:])
             return self._send(work() if work else {"error": "not found"}, 200 if work else 404)
         if u.path == "/yt/add":
             url = (b.get("url") or "").strip()
@@ -3341,6 +3690,8 @@ class Handler(BaseHTTPRequestHandler):
             if job:
                 log("removed %s download: %s" % (job["state"], job.get("title") or job["url"]))
             return self._send({"ok": bool(job)})
+        if u.path == "/yt/next":
+            return self._send({"ok": bool(try_next(b.get("id")))})
         if u.path == "/yt/move":
             return self._send({"ok": move_job(b.get("id"), b.get("to"))})
         if u.path == "/yt/stream":
