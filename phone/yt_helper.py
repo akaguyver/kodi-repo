@@ -1738,6 +1738,7 @@ def tag_song(path, tags, source="YouTube", url=""):
                         lyrics=song_lyrics(path, names, tags)))
     if cover:
         os.remove(cover)
+    ensure_id3(path)
     # Renamed, never "write the new name, delete the old": on the phone "LYK" and "Lyk" are one file, the song itself
     os.replace(path, new)
     return new
@@ -1755,10 +1756,51 @@ def add_tags(path, fields):
 def tag_plain(path, meta):
     """A sound download nobody gave tags for: YouTube Music's own list of artists and the words, when it says."""
     title, listed = meta.get("track"), meta.get("artists")
-    if os.path.splitext(path)[1].lower() not in (".mp3", ".m4a", ".flac", ".opus") or not (title and listed):
+    if os.path.splitext(path)[1].lower() not in (".mp3", ".m4a", ".flac", ".opus"):
         return
-    add_tags(path, {"artist": shown_artist(listed), "artists": listed, "title": title, "album": meta.get("album"),
-                    "url": meta.get("webpage_url"), "lyrics": song_lyrics(path, listed, {"title": title})})
+    if title and listed:
+        add_tags(path, {"artist": shown_artist(listed), "artists": listed, "title": title, "album": meta.get("album"),
+                        "url": meta.get("webpage_url"), "lyrics": song_lyrics(path, listed, {"title": title})})
+    ensure_id3(path)
+
+
+def ensure_id3(path):
+    """An MP3 never leaves without an ID3v2 tag: one with none gets its names from its ID3v1 tag, else from the
+    file's name ("Artist - Title"). The ID3v1 tag stays where it is."""
+    if os.path.splitext(path)[1].lower() != ".mp3":
+        return
+    temp = path + ".id3"
+    try:
+        with open(path, "rb") as f:
+            if f.read(3) == b"ID3":
+                return
+            f.seek(max(0, os.path.getsize(path) - 128))
+            old = f.read(128)
+            artist, dash, title = os.path.splitext(os.path.basename(path))[0].partition(" - ")
+            if not dash:
+                artist, title = "", artist
+            album = ""
+            if len(old) == 128 and old[:3] == b"TAG":
+                text = [old[a:a + 30].split(b"\0")[0].decode("latin-1").strip() for a in (3, 33, 63)]
+                title, artist, album = text[0] or title, text[1] or artist, text[2]
+            frames = b""
+            for name, value in ((b"TIT2", title), (b"TPE1", artist), (b"TALB", album)):
+                if value:
+                    body = b"\x03" + value.encode("utf-8", "replace")
+                    frames += name + _synchsafe(len(body)) + b"\0\0" + body
+            f.seek(0)
+            with open(temp, "wb") as out:
+                out.write(b"ID3\x04\0\0" + _synchsafe(len(frames)) + frames)
+                shutil.copyfileobj(f, out)
+        os.replace(temp, path)
+    except OSError as e:
+        log("tags: %s" % e)
+        if os.path.exists(temp):
+            os.remove(temp)
+
+
+def _synchsafe(n):
+    return bytes((n >> shift) & 0x7f for shift in (21, 14, 7, 0))
 
 
 PUBLISH = threading.Lock()  # one at a time: two songs of the same name must not pick the same free file name

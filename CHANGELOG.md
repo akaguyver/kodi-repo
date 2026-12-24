@@ -2,6 +2,17 @@
 
 Newest first. Each line says what the update changed for you.
 
+## 2.32 – Back goes back one step, moving progress bars
+
+- **2.32.0** (not yet checked on an Xbox; update the Sortovia Helper app and its Python part too)
+  - Fixed: pressing B could throw you right out of what you were doing. It now goes back one step, including in Free up space, the welcome screens, Real-Debrid questions, search results, tags and settings questions.
+  - Fixed: progress bars sat still during slow steps. They now move so you can see Sortovia is still working.
+  - Measuring what's on this device's storage now happens in the background, and so does marking things watched.
+  - New: Tidy Sortovia's folders gathers Sortovia's folders into one _Sortovia folder on your drive.
+  - Whole songs and old undo copies no longer take up room on the Xbox's own storage.
+  - Saved information and undo history no longer grow without limit, and Sortovia stops with a message if the drive is full.
+  - Get lyrics: handles songs that can't be tagged and old MP3s better, shows totals, retries once and stops if the disk is full.
+
 ## 2.31 – Keep the Xbox's own storage free
 
 - **2.31.0** (not yet checked on an Xbox)
