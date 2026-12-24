@@ -4,6 +4,11 @@ Newest first. Each line says what the update changed for you.
 
 ## 2.33 – Play while downloading, safer tidying, music details
 
+- **2.33.1**
+  - Fixed: Free up space listed your artwork but gave no way to move it. It now offers "Move artwork to the drive" when the Xbox holds some.
+  - Free up space now says how much artwork is on the Xbox and how much is on the drive.
+  - Fixed: the progress bar started partway and stayed still. It now shows Step 1 of 2 (finding) and Step 2 of 2 (measuring).
+
 - **2.33.0** (not yet checked on an Xbox; update the Sortovia app and the Helper's Python part too)
   - New: "Play now" on videos that are still downloading (Real-Debrid and YouTube).
   - New: Rapidgator, MEGA and other file-host links download through Real-Debrid.
