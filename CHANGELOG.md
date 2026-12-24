@@ -4,6 +4,10 @@ Newest first. Each line says what the update changed for you.
 
 ## 2.33 – Play while downloading, safer tidying, music details
 
+- **2.33.2**
+  - Fixed: after an update, Free up space could show sizes saved by the old version. It now measures again.
+  - Fixed: "Move artwork to the drive" could find nothing and show no result. It now says no pictures were found and offers to measure again.
+
 - **2.33.1**
   - Fixed: Free up space listed your artwork but gave no way to move it. It now offers "Move artwork to the drive" when the Xbox holds some.
   - Free up space now says how much artwork is on the Xbox and how much is on the drive.
