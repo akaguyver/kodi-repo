@@ -2,6 +2,14 @@
 
 Newest first. Each line says what the update changed for you.
 
+## 2.31 – Keep the Xbox's own storage free
+
+- **2.31.0** (not yet checked on an Xbox)
+  - Fixed: the copies Sortovia saves so you can undo lyrics and tag changes filled up the Xbox's small storage. New undo copies now go to your drive, in one folder called _Sortovia.
+  - Big temporary files go to that same _Sortovia folder on your drive.
+  - New: Free up space lists everything on the Xbox's own storage with its size, including older undo copies you can delete. Deleting them means those older changes can't be undone.
+  - Jobs that save undo copies now ask you to plug in your drive if it isn't there.
+
 ## 2.30 – Tidier music, better MP3 copies, clearer menus
 
 - **2.30.0** (update the Sortovia Helper app and its Python part too)
