@@ -4,6 +4,9 @@ Newest first. Each line says what the update changed for you.
 
 ## 2.35 – Auto-pick takes episodes out of season packs
 
+- **2.35.1** (not yet checked on an Xbox)
+  - Fixed: Auto-pick rows on the Downloads list now go away once the episode is in your library, however they ended, including old ones. They can take a few seconds to disappear after you open the list.
+  - New: A row for an episode that never arrived now offers Try again, which searches for it afresh. You can still take any row off the list yourself.
 - **2.35.0** (not yet checked on an Xbox)
   - New: Auto-pick also searches for the whole season, so an episode that is only shared inside a season pack can be found.
   - Changed: Auto-pick tries single episodes first, then season packs if the singles fail.
