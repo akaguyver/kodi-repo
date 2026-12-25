@@ -4,6 +4,11 @@ Newest first. Each line says what the update changed for you.
 
 ## 2.35 – Auto-pick takes episodes out of season packs
 
+- **2.35.2** (not yet checked on an Xbox)
+  - Fixed: when a torrent Auto-pick sent to BiglyBT turned out to have nobody sharing it, or BiglyBT never listed it, it could stay marked "Sent to BiglyBT" and nothing else happened. Auto-pick now moves on to another version by itself.
+  - Fixed: Auto-pick no longer picks a torrent that already failed.
+  - Rows already stuck this way are searched again once when you open the Downloads list. If nothing else is found, the row says the episode never arrived and offers Try again.
+
 - **2.35.1** (not yet checked on an Xbox)
   - Fixed: Auto-pick rows on the Downloads list now go away once the episode is in your library, however they ended, including old ones. They can take a few seconds to disappear after you open the list.
   - New: A row for an episode that never arrived now offers Try again, which searches for it afresh. You can still take any row off the list yourself.
