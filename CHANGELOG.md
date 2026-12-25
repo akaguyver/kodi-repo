@@ -4,6 +4,11 @@ Newest first. Each line says what the update changed for you.
 
 ## 2.33 – Play while downloading, safer tidying, music details
 
+- **2.33.3**
+  - Fixed: "Free on this Xbox" could say zero when there was space.
+  - Fixed: a file with % in its name was reported as tidied when it wasn't, so you were asked to tidy again and again.
+  - Updating saved lists after a tidy is much quicker and shows one overall count.
+
 - **2.33.2**
   - Fixed: after an update, Free up space could show sizes saved by the old version. It now measures again.
   - Fixed: "Move artwork to the drive" could find nothing and show no result. It now says no pictures were found and offers to measure again.
