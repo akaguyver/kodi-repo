@@ -2,6 +2,11 @@
 
 Newest first. Each line says what the update changed for you.
 
+## 2.34 – Watch a torrent while it downloads
+
+- **2.34.0** (not yet checked on an Xbox)
+  - New: "Play now (downloads it in order)" for videos still downloading in BiglyBT on your phone. MKV files play from the start; some MP4 files must finish first, and it says why.
+
 ## 2.33 – Play while downloading, safer tidying, music details
 
 - **2.33.3**
