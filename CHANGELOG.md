@@ -4,6 +4,12 @@ Newest first. Each line says what the update changed for you.
 
 ## 2.35 – Auto-pick takes episodes out of season packs
 
+- **2.35.3** (not yet checked on an Xbox)
+  - Fixed: My playlists > Songs not found lost songs that were still missing. A song you looked for now stays there until it's really in your music library, or you clear the list. That includes songs you left unticked, songs whose download failed and was removed from Downloads, and songs that were sent but never came.
+  - Fixed: when two searches finished while Sortovia was closed, the second one replaced the songs the first had found. Now both are kept for you to check.
+  - Songs lost from the list by older versions come back once, the first time your phone and Kodi's library both answer. Sortovia didn't keep a note of which songs you had ticked back then, so a few you never asked for may be listed too.
+  - The Songs not found row also says how many songs are still on the way.
+
 - **2.35.2** (not yet checked on an Xbox)
   - Fixed: when a torrent Auto-pick sent to BiglyBT turned out to have nobody sharing it, or BiglyBT never listed it, it could stay marked "Sent to BiglyBT" and nothing else happened. Auto-pick now moves on to another version by itself.
   - Fixed: Auto-pick no longer picks a torrent that already failed.
