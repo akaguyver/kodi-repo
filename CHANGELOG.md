@@ -2,6 +2,18 @@
 
 Newest first. Each line says what the update changed for you.
 
+## 2.36 – Find duplicate songs in your playlists
+
+- **2.36.0** (not yet checked on an Xbox)
+  - New: My playlists has a Find duplicates button, for all your lists or just the one you opened. It shows songs that are in the same playlist twice, with artist, album, length and where each copy sits.
+  - Only the same recording counts. Remixes, edits, live and sped up versions are left alone.
+  - You tick the copies to remove, then confirm. Nothing is removed before that, and one copy always stays.
+  - Removing works for Spotify and TIDAL playlists you own. It needs Sortovia Helper 0.1.42 on your phone: open it, go to Music accounts and tap "Let Sortovia remove Spotify duplicates" (or TIDAL) once. For Deezer you get the list, but have to remove songs in Deezer itself.
+  - New: when you search for music, a Sources button lets you tick which places to search. Sortovia remembers your choice. The Torrents, YouTube and both buttons now show only for video.
+  - Fixed: every song in My playlists > Songs not found now names the playlists it's missing from. Songs already on the list get their names the next time you open My playlists.
+  - Fixed: Songs not found listed a song twice when two playlists had it from different albums. It's now one row with all its playlists. Remixes and other versions stay separate.
+  - Fixed: pressing Y or X on a button at the bottom of My playlists could stop Sortovia with an error.
+
 ## 2.35 – Auto-pick takes episodes out of season packs
 
 - **2.35.3** (not yet checked on an Xbox)
