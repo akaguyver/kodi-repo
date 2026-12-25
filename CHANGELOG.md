@@ -2,6 +2,13 @@
 
 Newest first. Each line says what the update changed for you.
 
+## 2.35 – Auto-pick takes episodes out of season packs
+
+- **2.35.0** (not yet checked on an Xbox)
+  - New: Auto-pick also searches for the whole season, so an episode that is only shared inside a season pack can be found.
+  - Changed: Auto-pick tries single episodes first, then season packs if the singles fail.
+  - New: When Auto-pick sends a season pack to BiglyBT, only the episodes you're missing download, not the whole season. Torrents you added yourself are left as they are.
+
 ## 2.34 – Watch a torrent while it downloads
 
 - **2.34.1** (not yet checked on an Xbox)
