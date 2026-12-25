@@ -4,6 +4,11 @@ Newest first. Each line says what the update changed for you.
 
 ## 2.34 – Watch a torrent while it downloads
 
+- **2.34.1** (not yet checked on an Xbox)
+  - Fixed: Downloads whose videos sit in subfolders (season packs, extras) were treated as empty and left on the phone. They are now moved.
+  - Changed: Searches leave out "Original Mix", which could hide every result.
+  - Fixed: Auto-pick could say "Sent to BiglyBT" and stop watching when nothing had downloaded yet. It now keeps watching until the episode has really arrived, and tries another release if it gets stuck.
+
 - **2.34.0** (not yet checked on an Xbox)
   - New: "Play now (downloads it in order)" for videos still downloading in BiglyBT on your phone. MKV files play from the start; some MP4 files must finish first, and it says why.
 
